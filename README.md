@@ -18,6 +18,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | Feature | Carries | Default |
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
+| `tools-compact` | flat, box-free `bash` rows — while running: `● bash $ <command>` plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command and full output. Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
 | `models` | the local `vllm` provider with the Qwen models and the local `strata` provider with the Qwen3.8-Flash-Next model — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
@@ -35,6 +36,28 @@ change it here, commit, and `pi update --extensions` on the other machines.
   Ctrl+O to re-expand; rows you touch are never re-folded. Failed rows compact the same
   way, with a `✗` marker. The `edit` tool is left native: its diff is the point of the row.
 - Display-only: the session file, model context, and compaction are never touched.
+
+### tools-compact
+
+The stock tool row is a boxed shell — a leading blank line plus one line of padding top
+and bottom on a full-width background — so even a folded row owns ~4 colored lines.
+This feature replaces the `bash` row with flat lines, rendering-only via the public
+`pi.registerToolRenderer()` API (execution, schema, and model context are unchanged;
+every other tool is delegated to the stock renderer):
+
+- **Running** — `● bash $ <command>` (first line, truncated to terminal width) plus the
+  streaming output tail (last 12 lines).
+- **Settled** — one line: `⏺ bash · 0.3s — <command first line>`; `✗` in error color on
+  failure. The duration comes from the renderer context; old sessions without recorded
+  durations show the line without it.
+- **Expanded** (click the line or Ctrl+O, same as every other row) — the full command in
+  dim, then the full untruncated output.
+
+It coexists with `display` (spotlight): spotlight's fold skips self-shell rows, so it
+keeps owning live expand/collapse and the header fold for every tool but bash. Turning
+the feature off restores the stock boxed row for new bash rows; rows already on screen
+keep their look until `/reload`. Adding another tool is a matter of giving it a renderer
+in `extensions/tools-compact.ts`.
 
 ### models
 
@@ -220,6 +243,7 @@ While a pin is unchanged, `pi update` never touches that package.
 | `/berszi` | status of all features |
 | `/berszi on` / `/berszi off` | all features |
 | `/berszi display on` \| `off` | the display fold |
+| `/berszi tools-compact on` \| `off` | the flat bash rows |
 | `/berszi models on` \| `off` | the bundled models |
 | `/berszi exa on` \| `off` | the Exa API-key flag |
 | `/berszi chime on` \| `off` | the macOS system sounds |
