@@ -18,7 +18,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | Feature | Carries | Default |
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
-| `tools-compact` | flat, box-free `bash` rows — while running: `● bash $ <command>` plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command and full output. Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
+| `tools-compact` | flat, box-free `bash` and `read` rows — while running: `● bash $ <command>` (or `● read <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output. `write`/`edit` keep the stock render so you see what was written. Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
 | `models` | the local `vllm` provider with the Qwen models and the local `strata` provider with the Qwen3.8-Flash-Next model — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
@@ -41,23 +41,28 @@ change it here, commit, and `pi update --extensions` on the other machines.
 
 The stock tool row is a boxed shell — a leading blank line plus one line of padding top
 and bottom on a full-width background — so even a folded row owns ~4 colored lines.
-This feature replaces the `bash` row with flat lines, rendering-only via the public
-`pi.registerToolRenderer()` API (execution, schema, and model context are unchanged;
-every other tool is delegated to the stock renderer):
+This feature replaces the `bash` and `read` rows with flat lines, rendering-only via
+the public `pi.registerToolRenderer()` API (execution, schema, and model context are
+unchanged; every other tool is delegated to the stock renderer):
 
-- **Running** — `● bash $ <command>` (first line, truncated to terminal width) plus the
-  streaming output tail (last 12 lines).
-- **Settled** — one line: `⏺ bash · 0.3s — <command first line>`; `✗` in error color on
-  failure. The duration comes from the renderer context; old sessions without recorded
-  durations show the line without it.
-- **Expanded** (click the line or Ctrl+O, same as every other row) — the full command in
-  dim, then the full untruncated output.
+- **Running** — `● bash $ <command>` or `● read <path>` (plus `:start-end` when an
+  offset/limit was given), truncated to the terminal width, plus the streaming output
+  tail (last 12 lines).
+- **Settled** — one line: `⏺ bash · 0.3s — <command first line>` or
+  `⏺ read · 0.1s — <path>`; `✗` in error color on failure. Long commands truncate
+  from the right, long paths from the left (`…/tail-of-path`) so the meaningful part
+  survives. The duration comes from the renderer context; old sessions without
+  recorded durations show the line without it.
+- **Expanded** (click the line or Ctrl+O, same as every other row) — the full header
+  (command / read path) in dim, then the full untruncated output.
+- **`write` and `edit` stay stock on purpose** — their results (the written content,
+  the diff) are what you want to see without an extra click.
 
 It coexists with `display` (spotlight): spotlight's fold skips self-shell rows, so it
-keeps owning live expand/collapse and the header fold for every tool but bash. Turning
-the feature off restores the stock boxed row for new bash rows; rows already on screen
-keep their look until `/reload`. Adding another tool is a matter of giving it a renderer
-in `extensions/tools-compact.ts`.
+keeps owning live expand/collapse and the header fold for every tool but the claimed
+ones. Turning the feature off restores the stock boxed rows for new bash/read rows;
+rows already on screen keep their look until `/reload`. Adding another tool is a matter
+of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`.
 
 ### models
 
