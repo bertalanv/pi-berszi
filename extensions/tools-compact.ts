@@ -32,11 +32,14 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
  * live-expand/collapse and header fold for the other tools.
  *
  * Display-only: the session file, model context, and compaction are never
- * touched. The resolver is registered exactly once per process (flag on
- * globalThis, same discipline as display.ts) and a module-level flag it
- * reads decides which tools it claims, so /berszi tools-compact off
- * restores stock rendering for new rows without any unregistering. Rows
- * already on screen keep their look until /reload.
+ * touched. pi replaces the extension runner on /reload and on in-process
+ * session swaps, and registerToolRenderer binds to the current runner
+ * only — so the resolver is re-registered on every factory run. The
+ * globalThis state (same discipline as display.ts) survives the re-runs
+ * and decides whether the resolver claims `bash` or `read`, so
+ * /berszi tools-compact off restores stock rendering for new rows
+ * without any unregistering. Rows already on screen keep their look
+ * until /reload.
  *
  * Adding a tool: extend TOOLS plus a preview/header case below.
  *
@@ -239,9 +242,12 @@ const outputOf = (result: unknown): string => {
 		.join("\n");
 };
 
-// The renderer reads one global flag; the resolver itself is registered at
-// most once per process. globalThis survives factory re-runs (/reload), the
-// same discipline display.ts uses for its prototype patches.
+// The renderer reads one global flag. globalThis survives factory re-runs
+// (/reload, session swaps), the same discipline display.ts uses for its
+// prototype patches. The resolver itself is re-registered on every factory
+// run: pi's extension runner (and its toolRenderers list) is replaced on
+// each reload, so a process-wide "registered once" guard would silently
+// drop the resolver from every runner after the first.
 const STATE_KEY = Symbol.for("berszi.toolsCompact.state");
 const g = globalThis as Record<symbol, unknown>;
 interface Gs {
@@ -340,14 +346,18 @@ export const toolsCompactFeature = {
 	description: "flat one-line bash/read rows (command or path + duration, no tool box)",
 	enable(pi: ExtensionAPI): boolean {
 		if (typeof pi.registerToolRenderer !== "function") return false;
-		if (!state().registered) {
-			try {
-				pi.registerToolRenderer(resolver);
-				state().registered = true;
-			} catch {
-				return false;
-			}
+		try {
+			// Every factory run binds to the runner that is current at that
+			// moment; /reload and session swaps replace the runner and re-run
+			// the factory, so registering unconditionally keeps the resolver
+			// attached. A second registration on the same runner is harmless
+			// (the first resolver in the chain wins, the rest never see the
+			// claimed tools).
+			pi.registerToolRenderer(resolver);
+		} catch {
+			return false;
 		}
+		state().registered = true;
 		state().active = true;
 		return true;
 	},
