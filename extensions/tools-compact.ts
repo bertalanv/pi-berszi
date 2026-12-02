@@ -7,20 +7,26 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
  * The stock tool row is a boxed shell: a leading blank line plus a Box with
  * one line of padding top and bottom on a full-width background, so even a
  * settled, result-hidden row still owns ~4 colored lines. This feature
- * replaces the `bash` and `read` rows with flat, box-free lines:
+ * replaces the `bash`, `read`, and `write` rows with flat, box-free lines:
  *
- *   bash live:      ● bash $ git log --oneline | head -5
+ *   bash live:      ● bash $ git log --oneline | head -5 · 1.2s
  *                   <streaming output tail>
  *   bash settled:   ⏺ bash · 0.3s — git log --oneline | head -5
  *   bash failed:    ✗ bash · 1.2s — npm test
  *   read live:      ● read /path/to/file:10-40
  *   read settled:   ⏺ read · 0.1s — /path/to/file:10-40
+ *   write settled:  ⏺ write · 0.1s — /path/to/file
  *   expanded:       the full call header (dim), then the full output
  *                   (Ctrl+O / click, same as every other row)
  *
- * `write` and `edit` deliberately keep the stock renderer: their results
- * (the written content, the diff) are what the user wants to see without
- * an extra click.
+ * The live line carries a ticking elapsed time after the preview
+ * (· 1.2s) while the tool executes — useful to watch long test commands
+ * run; it is replaced by the final duration on the settled line.
+ *
+ * `edit` deliberately keeps the stock renderer: its result (the diff) is
+ * what the user wants to see without an extra click. For `write`, the
+ * expanded view shows the written content from the call arguments (the
+ * result itself is only "Successfully wrote to <path>").
  *
  * How it works: pi.registerToolRenderer() (public API) swaps the rendering
  * of the claimed tools only — execution, schema, model context, and every
@@ -51,6 +57,7 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
 interface ToolArgs {
 	command?: unknown;
 	path?: unknown;
+	content?: unknown;
 	offset?: unknown;
 	limit?: unknown;
 }
@@ -66,8 +73,8 @@ function commandPreview(command: unknown): string {
 	return lines.length > 1 ? `${head} …` : head;
 }
 
-/** A read target: the path, plus :start-end when an offset/limit was given. */
-function readPreview(args: ToolArgs): string {
+/** A read/write target: the path, plus :start-end when an offset/limit was given. */
+function pathPreview(args: ToolArgs): string {
 	const p = typeof args.path === "string" ? args.path : "";
 	if (!p) return "";
 	const off = typeof args.offset === "number" && Number.isFinite(args.offset) ? args.offset : undefined;
@@ -78,9 +85,15 @@ function readPreview(args: ToolArgs): string {
 
 /** Dim header for the expanded view (full detail, no truncation). */
 function expandedHeader(tool: string, args: ToolArgs): string {
-	if (tool === "read") return `read ${readPreview(args) || "(no path)"}`;
+	if (tool === "read") return `read ${pathPreview(args) || "(no path)"}`;
+	if (tool === "write") return `write ${typeof args.path === "string" ? args.path : "(no path)"}`;
 	return `$ ${typeof args.command === "string" && args.command ? args.command : "(no command)"}`;
 }
+
+/** The written content of a `write` call — the result text is only a
+ *  confirmation, so the expanded view shows the arguments instead. */
+const writtenContentOf = (args: ToolArgs): string =>
+	typeof args.content === "string" ? (args.content as string) : "";
 
 // ── Rendering ──────────────────────────────────────────────────────────
 
@@ -91,12 +104,15 @@ interface Spec {
 	toolName: string;
 	/** bash only: the live line carries a "$" before the preview. */
 	dollar: boolean;
-	/** read only: long previews truncate from the left (the path tail
-	 *  is the meaningful part), bash commands from the right. */
+	/** path tools (read/write): long previews truncate from the left (the
+	 *  path tail is the meaningful part), bash commands from the right. */
 	leftTruncate: boolean;
 	preview: string;
 	header: string;
 	output: string;
+	/** live kind only: when execution started (row-local state) — the live
+	 *  line appends a ticking `· <elapsed>` after the preview. */
+	startedAt: number | undefined;
 	durationMs: number | undefined;
 	isError: boolean;
 	theme: Theme;
@@ -170,19 +186,24 @@ class CompactToolLine {
 	}
 
 	render(width: number): string[] {
-		if (this.cached.length && this.cachedWidth === width) return this.cached;
+		const cacheable = this.spec.kind !== "live";
+		if (cacheable && this.cached.length && this.cachedWidth === width) return this.cached;
 		const { theme: t, toolName, dollar, leftTruncate, preview, header, output, durationMs, isError } = this.spec;
 		const w = Math.max(10, width);
 		let lines: string[];
 
 		switch (this.spec.kind) {
 			case "live": {
+				const elapsed = this.spec.startedAt
+					? formatDuration(Date.now() - this.spec.startedAt)
+					: "";
+				const suffix = elapsed ? ` · ${elapsed}` : "";
 				const prefix = t.fg("toolTitle", t.bold(`● ${toolName} `)) + (dollar ? t.fg("muted", "$ ") : "");
-				const budget = Math.max(1, w - visibleWidth(prefix) - 1);
+				const budget = Math.max(1, w - visibleWidth(prefix) - visibleWidth(suffix) - 1);
 				lines = [
 					preview
-						? prefix + truncatePreview(preview, budget, leftTruncate)
-						: prefix.trimEnd(),
+						? prefix + truncatePreview(preview, budget, leftTruncate) + suffix
+						: prefix.trimEnd() + suffix,
 				];
 				break;
 			}
@@ -213,23 +234,24 @@ class CompactToolLine {
 			}
 		}
 
-		this.cached = lines;
-		this.cachedWidth = width;
+		this.cached = cacheable ? lines : [];
+		this.cachedWidth = cacheable ? width : undefined;
 		return lines;
 	}
 }
 
 // ── Renderer ───────────────────────────────────────────────────────────
 
-/** Claimed tools. `write`/`edit` stay stock on purpose (see header). */
-const TOOLS = new Set(["bash", "read"]);
+/** Claimed tools. `edit` stays stock on purpose (see header). */
+const TOOLS = new Set(["bash", "read", "write"]);
 /** Tools whose preview is a path (left-truncated) rather than a command. */
-const PATH_TOOLS = new Set(["read"]);
+const PATH_TOOLS = new Set(["read", "write"]);
 
 interface CompactContext {
 	args?: Record<string, unknown>;
 	expanded?: boolean;
 	isPartial?: boolean;
+	executionStarted?: boolean;
 	durationMs?: number;
 	isError?: boolean;
 }
@@ -267,25 +289,40 @@ const state = (): Gs => {
 // before the result slot in each display update, so the result slot sets
 // finalSeen and the call slot picks it up on the next (same-frame-invalida-
 // ted) render. At most one transient frame shows the live line in place of
-// the settled one — the row never renders both.
+// the settled one — the row never renders both. execStartedAt anchors the
+// live elapsed timer to the moment execution began (survives the per-frame
+// component re-creation).
 interface RowState {
 	finalSeen?: boolean;
+	execStartedAt?: number;
 }
 const rowStateOf = (context: unknown): RowState => {
 	const st = (context as { state?: unknown } | undefined)?.state;
 	return (st && typeof st === "object" ? (st as RowState) : {}) as RowState;
 };
 
-const specOf = (toolName: string, ctx: CompactContext, kind: Kind, result: unknown): Omit<Spec, "theme"> => {
+const specOf = (
+	toolName: string,
+	ctx: CompactContext,
+	kind: Kind,
+	result: unknown,
+	startedAt?: number,
+): Omit<Spec, "theme"> => {
 	const args = argsOf(ctx.args);
 	return {
 		kind,
 		toolName,
 		dollar: toolName === "bash",
 		leftTruncate: PATH_TOOLS.has(toolName),
-		preview: toolName === "read" ? readPreview(args) : commandPreview(args.command),
+		preview: PATH_TOOLS.has(toolName) ? pathPreview(args) : commandPreview(args.command),
 		header: expandedHeader(toolName, args),
-		output: kind === "partial" || kind === "expanded" ? outputOf(result) : "",
+		output:
+			kind === "partial" || kind === "expanded"
+				? toolName === "write"
+					? writtenContentOf(args) || outputOf(result)
+					: outputOf(result)
+				: "",
+		startedAt: kind === "live" ? startedAt : undefined,
 		durationMs: ctx.durationMs,
 		isError: ctx.isError === true,
 	};
@@ -309,14 +346,19 @@ const resolver: ToolRendererResolver = (toolName, next): ToolRenderers | undefin
 				});
 			}
 			const args2 = argsOf(args);
+			// Anchor the elapsed timer the first frame execution is live.
+			if (ctx.executionStarted === true && st.execStartedAt === undefined) {
+				st.execStartedAt = Date.now();
+			}
 			return new CompactToolLine({
 				kind: "live",
 				toolName,
 				dollar: toolName === "bash",
 				leftTruncate: PATH_TOOLS.has(toolName),
-				preview: toolName === "read" ? readPreview(args2) : commandPreview(args2.command),
+				preview: PATH_TOOLS.has(toolName) ? pathPreview(args2) : commandPreview(args2.command),
 				header: expandedHeader(toolName, args2),
 				output: "",
+				startedAt: st.execStartedAt,
 				durationMs: undefined,
 				isError: false,
 				theme,
@@ -343,7 +385,7 @@ const resolver: ToolRendererResolver = (toolName, next): ToolRenderers | undefin
 
 export const toolsCompactFeature = {
 	name: "tools-compact",
-	description: "flat one-line bash/read rows (command or path + duration, no tool box)",
+	description: "flat one-line bash/read/write rows (command or path + duration, no tool box, live elapsed timer)",
 	enable(pi: ExtensionAPI): boolean {
 		if (typeof pi.registerToolRenderer !== "function") return false;
 		try {
