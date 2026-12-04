@@ -61,7 +61,7 @@ const VLLM_MODELS: ProviderModelConfig[] = [
 		reasoning: true,
 		thinkingLevelMap: VLLM_THINKING,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 216064,
+		contextWindow: 262144,
 		maxTokens: 24576,
 		compat: VLLM_COMPAT,
 	},
