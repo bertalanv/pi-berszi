@@ -76,7 +76,7 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   | model | contextWindow | maxTokens | input |
   |---|---|---|---|
   | `heavy/Qwen3.8-27B-FP8` | 216064 | 24576 | text |
-  | `heavy/Qwen4-35B-A3B-FP8` | 216064 | 24576 | text |
+  | `heavy/Qwen4-35B-A3B-FP8` | 262144 | 24576 | text |
   | `heavy/Qwen3.8-27B-FP8-FULL` | 262144 | 24576 | text |
   | `heavy/Qwen3.8-27B-FP8-VISION` | 262144 | 38077 | text + image |
   | `heavy/Qwen3.8-27B-FP8-YARN` | 730000 | 49152 | text |
