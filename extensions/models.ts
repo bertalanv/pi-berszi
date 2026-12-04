@@ -55,6 +55,17 @@ const VLLM_MODELS: ProviderModelConfig[] = [
 		compat: VLLM_COMPAT,
 	},
 	{
+		id: "heavy/Qwen4-35B-A3B-FP8",
+		name: "Qwen4-35B-A3B (local, FP8)",
+		input: ["text"],
+		reasoning: true,
+		thinkingLevelMap: VLLM_THINKING,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 216064,
+		maxTokens: 24576,
+		compat: VLLM_COMPAT,
+	},
+	{
 		id: "heavy/Qwen3.8-27B-FP8-FULL",
 		name: "Qwen3.8-27B dense (local, FP8-FULL)",
 		input: ["text"],
@@ -161,6 +172,7 @@ let strataRegistered = false;
 // compaction.ts) — VISION's maxTokens and reserve are 38,077 on purpose.
 const VLLM_COMPACTION_RESERVES: Record<string, number> = {
 	"heavy/Qwen3.8-27B-FP8": 24576,
+	"heavy/Qwen4-35B-A3B-FP8": 24576,
 	"heavy/Qwen3.8-27B-FP8-FULL": 24576,
 	"heavy/Qwen3.8-27B-FP8-VISION": 38077,
 	"heavy/Qwen3.8-27B-FP8-YARN": 24576,
