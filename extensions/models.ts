@@ -65,6 +65,20 @@ const VLLM_MODELS: ProviderModelConfig[] = [
 		maxTokens: 24576,
 		compat: VLLM_COMPAT,
 	},
+	// Served with a larger engine: the context window is the server's
+	// --max-model-len cap (440,000 tok, prompt + completion; the KV pool has
+	// a bit more headroom, but pi must not ask for what the engine refuses).
+	{
+		id: "heavy/Qwen4-35B-A3B-FP8-FULL",
+		name: "Qwen4-35B-A3B (local, FP8-FULL)",
+		input: ["text"],
+		reasoning: true,
+		thinkingLevelMap: VLLM_THINKING,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 440000,
+		maxTokens: 24576,
+		compat: VLLM_COMPAT,
+	},
 	{
 		id: "heavy/Qwen3.8-27B-FP8-FULL",
 		name: "Qwen3.8-27B dense (local, FP8-FULL)",
@@ -173,6 +187,7 @@ let strataRegistered = false;
 const VLLM_COMPACTION_RESERVES: Record<string, number> = {
 	"heavy/Qwen3.8-27B-FP8": 24576,
 	"heavy/Qwen4-35B-A3B-FP8": 24576,
+	"heavy/Qwen4-35B-A3B-FP8-FULL": 24576,
 	"heavy/Qwen3.8-27B-FP8-FULL": 24576,
 	"heavy/Qwen3.8-27B-FP8-VISION": 38077,
 	"heavy/Qwen3.8-27B-FP8-YARN": 24576,
