@@ -7,6 +7,7 @@ import { modelsFeature } from "./models.js";
 import { exaFeature } from "./exa.js";
 import { chimeFeature } from "./chime.js";
 import { compactionFeature } from "./compaction.js";
+import { footerFeature } from "./footer.js";
 
 /**
  * berszi — personal pi setup bundle
@@ -23,7 +24,7 @@ import { compactionFeature } from "./compaction.js";
  *   /berszi                  — status of all features
  *   /berszi on | off         — all features (backward-compatible default)
  *   /berszi <feature> on|off — one feature (display, tools-compact, models, exa,
- *                                chime, compaction)
+ *                                chime, compaction, footer)
  *
  * Tested against pi 1.1.0.
  */
@@ -34,8 +35,8 @@ const STATE_FILE = "berszi-state.json";
 interface Feature {
 	name: string;
 	description: string;
-	enable(pi: ExtensionAPI): boolean;
-	disable(pi: ExtensionAPI): boolean;
+	enable(pi: ExtensionAPI, ctx?: unknown): boolean;
+	disable(pi: ExtensionAPI, ctx?: unknown): boolean;
 	attached(): boolean;
 }
 
@@ -46,6 +47,7 @@ const FEATURES: Feature[] = [
 	exaFeature,
 	chimeFeature,
 	compactionFeature,
+	footerFeature,
 ];
 
 interface State {
@@ -130,7 +132,7 @@ export default function berszi(pi: ExtensionAPI): void {
 			try {
 				const words = (args ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
 				const setStatus = (feature: Feature, on: boolean): { message: string; ok: boolean } => {
-					const ok = on ? feature.enable(pi) : feature.disable(pi);
+					const ok = on ? feature.enable(pi, ctx) : feature.disable(pi, ctx);
 					desired.set(feature.name, on);
 					attached.set(feature.name, ok);
 					state.features[feature.name] = on;

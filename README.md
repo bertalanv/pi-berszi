@@ -23,6 +23,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
+| `footer` | pi's stock status footer replaced with a two-line one for local-server monitoring across VMs: `host: ~/folder (branch) • session` (machine hostname prefixed, so you always know which VM you're on) and a stats line with the cache-health icon (`✓` ≥90%, `⚠` ≥80%, `✗` below — the latest response's cache hit rate, colored success/warning/error) plus the context usage `95.3%/200k` (yellow >70%, red >90%, no `(auto)` marker); no token/cost counters, no third line — extension statuses like pi-exa's "exa deep search: on" are gone. Model id (with provider in parens when several providers exist) stays on the right. Thresholds are constants at the top of `extensions/footer.ts` | on |
 
 ### display
 
@@ -216,6 +217,38 @@ rendering; in non-interactive/piped runs there is no terminal, so it stays silen
 > "audible bell" / "visual bell" setting in your terminal (and your SSH client forwards
 > the BEL byte automatically — nothing to configure).
 
+### footer
+
+Replaces pi's built-in status footer (via the official `ctx.ui.setFooter()` API) with a
+two-line version tuned for watching a local inference server across multiple VMs:
+
+```
+host: ~/Documents/notebooks/pi-berszi (main) • session-name
+✓97  95.3%/200k                    (vllm) heavy/Qwen3.8-27B-FP8-VISION • high
+```
+
+- **Line 1 — where you are**: the machine hostname (accent color), then the folder, git
+  branch and session name as in the stock footer. The host prefix is the point: on a
+  fleet of VMs you always see which machine you're on.
+- **Line 2 — cache health + context**:
+  - the cache icon is the **latest response's** cache hit rate
+    (`cacheRead / (input + cacheRead + cacheWrite)` of that response) — the number that
+    tells you whether your server's prompt cache is actually hitting:
+    - `✓` (success color) at ≥ `cacheOkPct` (90%)
+    - `⚠` (warning color) at ≥ `cacheWarnPct` (80%)
+    - `✗` (error color) below — go check the server
+  - the whole context usage: `percent/contextWindow` with the stock colors
+    (yellow >70%, red >90%), **without** the `(auto)` auto-compact marker.
+  - the model id stays on the right, with the provider in parens when several providers
+    are available and the thinking level when the model supports it — both as in stock.
+- **What's gone**: the `↑input ↓output R… W… CH…% $cost` counters (you can flip
+  `showTokens` back on for `↑/↓` only) and the third line of extension statuses — pi-exa's
+  `exa deep search: on` is the visible casualty, along with any other `setStatus()` text.
+
+All four knobs (`cacheOkPct`, `cacheWarnPct`, `showHost`, `showTokens`) are constants in
+the `CONFIG` block at the top of `extensions/footer.ts`. `/berszi footer off` restores
+the stock footer at any time (and back on mid-session works too).
+
 ## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider)
 
 pi-berszi ships [pi-exa](https://github.com/junnjiee/pi-exa) as a **pinned npm dependency**
@@ -258,6 +291,7 @@ While a pin is unchanged, `pi update` never touches that package.
 | `/berszi models on` \| `off` | the bundled models |
 | `/berszi exa on` \| `off` | the Exa API-key flag |
 | `/berszi chime on` \| `off` | the macOS system sounds |
+| `/berszi footer on` \| `off` | the custom footer (host + cache icon + context) |
 
 Toggles persist to `~/.pi/agent/berszi-state.json`, so they survive restarts and
 `/reload`. Delete that file to reset to the defaults.
