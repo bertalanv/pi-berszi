@@ -258,11 +258,11 @@ key via `/exa-login`), and its own `/exa-*` commands — no key required for the
 search/fetch tier.
 
 It also ships [pi-subagents](https://github.com/nicobailon/pi-subagents) (currently
-`0.83.1` in `package.json`), so the subagent delegation tools, their skills, and prompts
+`0.90.0` in `package.json`), so the subagent delegation tools, their skills, and prompts
 load with the same install — no separate `npm:pi-subagents` package entry needed.
 
 It also ships [pi-claude-bridge](https://www.npmjs.com/package/pi-claude-bridge)
-(currently `0.9.3` in `package.json`): **Claude Code via the Agent SDK as a model
+(currently `0.13.3` in `package.json`): **Claude Code via the Agent SDK as a model
 provider** — pick `claude-bridge/claude-opus-…`, `claude-bridge/claude-sonnet-…` etc. in
 `/model`, with all tool calls still flowing through pi's TUI (Claude Code's 120s bash
 timeout, skills forwarded to Claude, mid-turn steering at the next tool boundary). It uses
