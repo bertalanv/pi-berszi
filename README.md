@@ -26,7 +26,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
 | `footer` | pi's stock status footer replaced with a two-line one for local-server monitoring across VMs: `host: ~/folder (branch) • session` (machine hostname prefixed, so you always know which VM you're on) and a stats line with the cache-health icon (`✓` ≥90%, `⚠` ≥80%, `✗` below — the latest response's cache hit rate, colored success/warning/error) plus the context usage `95.3%/200k` (yellow >70%, red >90%, no `(auto)` marker); no token/cost counters, no third line — extension statuses like pi-exa's "exa deep search: on" are gone. Model id (with provider in parens when several providers exist) stays on the right. Thresholds are constants at the top of `extensions/footer.ts` | on |
-| `bigpowers` | the full [bigpowers fork](https://github.com/bertalanv/bigpowers) — 80 agent skills (`.pi/skills`), their prompts (`.pi/prompts`), and the `omp-hooks.ts` guard extension — as a git dependency (`github:bertalanv/bigpowers`), pinned to an exact fork commit in `package-lock.json`; re-sync the fork's `main`, then `npm install` here to move the fleet | on |
+| `bigpowers` | the full [bigpowers fork](https://github.com/bertalanv/bigpowers) — 80 agent skills (`.pi/skills`, registered as `/skill:*` only — the mirror prompt templates are intentionally not registered, so nothing shows up twice in the slash menu) and the `omp-hooks.ts` guard extension — as a git dependency (`github:bertalanv/bigpowers`), pinned to an exact fork commit in `package-lock.json`; re-sync the fork's `main`, then `npm install` here to move the fleet | on |
 
 ### display
 
@@ -275,9 +275,12 @@ tool stays off (deprecated; opt-in via `askClaude.enabled` in
 
 It also ships the [bigpowers fork](https://github.com/bertalanv/bigpowers)
 as a **git dependency** (`github:bertalanv/bigpowers`): the full 80-skill agentic
-methodology — the `.pi/skills` catalog, the `.pi/prompts` prompt templates, and the
-`extensions/omp-hooks.ts` guard (destructive-git argv hook) — all loaded from
-`node_modules/bigpowers` by this package's `pi` manifest. No separate
+methodology — the `.pi/skills` catalog and the `extensions/omp-hooks.ts` guard
+(destructive-git argv hook), all loaded from `node_modules/bigpowers` by this
+package's `pi` manifest. The fork's mirror prompt templates (`.pi/prompts`) are
+**not** registered: pi would expose every skill twice (once as `/name` from the
+prompt, once as `/skill:name` from the skill), so the manifest declares skills
+only and the slash menu carries `/skill:*` exclusively. No separate
 `pi install git:github.com/bertalanv/bigpowers` needed; if you have that standalone
 install from before, `pi remove git:github.com/bertalanv/bigpowers` so the skills load
 from one place.
