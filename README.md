@@ -8,8 +8,10 @@ For machines:
 Personal [pi](https://github.com/badlogic/pi-mono) setup in one package: everything you tweak
 on one machine, carried to all of them — including [pi-exa](https://github.com/junnjiee/pi-exa)
 (web search), [pi-subagents](https://github.com/nicobailon/pi-subagents) (subagent
-delegation) and [pi-claude-bridge](https://www.npmjs.com/package/pi-claude-bridge)
-(Claude Code as a model provider), which this package pins and pulls in automatically.
+delegation), [pi-claude-bridge](https://www.npmjs.com/package/pi-claude-bridge)
+(Claude Code as a model provider) and the
+[bigpowers fork](https://github.com/bertalanv/bigpowers) (80 agent skills), which this
+package pins and pulls in automatically.
 Install once per machine;
 change it here, commit, and `pi update --extensions` on the other machines.
 
@@ -24,6 +26,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
 | `footer` | pi's stock status footer replaced with a two-line one for local-server monitoring across VMs: `host: ~/folder (branch) • session` (machine hostname prefixed, so you always know which VM you're on) and a stats line with the cache-health icon (`✓` ≥90%, `⚠` ≥80%, `✗` below — the latest response's cache hit rate, colored success/warning/error) plus the context usage `95.3%/200k` (yellow >70%, red >90%, no `(auto)` marker); no token/cost counters, no third line — extension statuses like pi-exa's "exa deep search: on" are gone. Model id (with provider in parens when several providers exist) stays on the right. Thresholds are constants at the top of `extensions/footer.ts` | on |
+| `bigpowers` | the full [bigpowers fork](https://github.com/bertalanv/bigpowers) — 80 agent skills (`.pi/skills`), their prompts (`.pi/prompts`), and the `omp-hooks.ts` guard extension — as a git dependency (`github:bertalanv/bigpowers`), pinned to an exact fork commit in `package-lock.json`; re-sync the fork's `main`, then `npm install` here to move the fleet | on |
 
 ### display
 
@@ -249,7 +252,7 @@ All four knobs (`cacheOkPct`, `cacheWarnPct`, `showHost`, `showTokens`) are cons
 the `CONFIG` block at the top of `extensions/footer.ts`. `/berszi footer off` restores
 the stock footer at any time (and back on mid-session works too).
 
-## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider)
+## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider), bigpowers (skills)
 
 pi-berszi ships [pi-exa](https://github.com/junnjiee/pi-exa) as a **pinned npm dependency**
 (currently `0.6.1` in `package.json`), so you never install it separately. It adds Exa web
@@ -270,6 +273,15 @@ your regular Claude subscription quota, like Claude Code itself. The legacy `Ask
 tool stays off (deprecated; opt-in via `askClaude.enabled` in
 `~/.pi/agent/claude-bridge.json`).
 
+It also ships the [bigpowers fork](https://github.com/bertalanv/bigpowers)
+as a **git dependency** (`github:bertalanv/bigpowers`): the full 80-skill agentic
+methodology — the `.pi/skills` catalog, the `.pi/prompts` prompt templates, and the
+`extensions/omp-hooks.ts` guard (destructive-git argv hook) — all loaded from
+`node_modules/bigpowers` by this package's `pi` manifest. No separate
+`pi install git:github.com/bertalanv/bigpowers` needed; if you have that standalone
+install from before, `pi remove git:github.com/bertalanv/bigpowers` so the skills load
+from one place.
+
 Updates are manual, your call:
 
 1. Check the latest version: `npm view pi-exa version` / `npm view pi-subagents version`
@@ -279,6 +291,13 @@ Updates are manual, your call:
    dependency and the new package version is picked up automatically
 
 While a pin is unchanged, `pi update` never touches that package.
+
+The **bigpowers fork** is pinned differently — by commit, in `package-lock.json`
+(`github:bertalanv/bigpowers`). To move the fleet to a new fork `main`: rebase + push
+the fork (see its `personal/README.md` for the sync flow), then here run `npm install`
+(refreshes the locked commit), bump the `pi-berszi` version, commit + push, and
+`pi update --extensions` on each machine. `pi update` never moves bigpowers on its own —
+a fleet bigpowers bump is always a pi-berszi release.
 
 ## Commands
 
@@ -319,7 +338,7 @@ Status, on/off toggles, and persistence come for free.
 ## Install / update
 
 ```bash
-pi install git:github.com/bertalanv/pi-berszi   # once, per machine — pulls in pi-exa + pi-subagents + pi-claude-bridge too
+pi install git:github.com/bertalanv/pi-berszi   # once, per machine — pulls in pi-exa + pi-subagents + pi-claude-bridge + bigpowers (80 skills) too
 pi update --extensions                            # after pushing changes here
 ```
 
