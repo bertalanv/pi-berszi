@@ -98,16 +98,16 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
 
   | model | contextWindow | maxTokens | input |
   |---|---|---|---|
-  | `heavy/Muse-Glimmer-1.5-30B-NVFP4` | 786432 | 32768 | text + image |
-  | `heavy/glimmer` | 270336 | 32768 | text + image |
+  | `heavy/Muse-Glimmer-1.5-30B-NVFP4` | 1048576 | 32768 | text + image |
+  | `heavy/glimmer` | 358400 | 32768 | text + image |
 
-  Same FULL/264K split as the Mistral pair, but on the two aliases the server actually
+  Same FULL/350K split as the Mistral pair, but on the two aliases the server actually
   lists: vLLM validates the served model names (an invented `heavy/glimmer-FULL` gets a
-  404), so the 768K profile is the long name and the 264K profile (`264 × 1024` tokens) is
+  404), so the 1,048,576 profile is the long name and the 358,400 profile (`350 × 1024` tokens) is
   the short alias. Both hit one loaded model — the window difference is pi-side only, and
-  the model list shows a `768K` / `264K` label next to each.
+  the model list shows a `1024K` / `350K` label next to each.
 
-  The engine is `max_model_len: 786432`; the model takes up to 16 images per request (no
+  The FULL profile is `1,048,576` tokens; the model takes up to 16 images per request (no
   video) and tool calls work. Its reasoning accepts exactly `low`, `medium`, `high` and
   `xhigh` on the wire (`off`/`minimal`/`max` answer 400, even though the request schema
   lists them), and the template thinks at every level, so the map is 1:1 with `low` as the

@@ -224,13 +224,13 @@ const BASALT_MODELS: ProviderModelConfig[] = [
 
 // --- Glimmer provider --------------------------------------------------------
 // The second vLLM instance on the same box (port 8002) serves Muse-Glimmer-1.5-30B
-// in NVFP4 with a 786,432-token engine (max_model_len), text + image (up to 16
+// in NVFP4 with a 1,048,576-token FULL profile, text + image (up to 16
 // images per request) and tool calling. Unlike Basalt, vLLM validates the served
-// model names, so the FULL/264K split cannot invent a "-FULL" alias: the two
+// model names, so the FULL/350K split cannot invent a "-FULL" alias: the two
 // pi-side profiles use the two aliases the server actually lists — both hit the
 // same loaded model, the contextWindow difference is pi-side only.
-//   heavy/Muse-Glimmer-1.5-30B-NVFP4 -> the 768K profile (long sessions)
-//   heavy/glimmer                    -> the 264K profile (short/parallel sessions)
+//   heavy/Muse-Glimmer-1.5-30B-NVFP4 -> the 1,048,576 profile (long sessions)
+//   heavy/glimmer                    -> the 358,400 profile (short/parallel sessions)
 export const GLIMMER_PROVIDER = "glimmer";
 const GLIMMER_BASE_URL = "http://100.116.35.7:8002/v1";
 // The server ignores the key; the literal dummy value marks the provider as
@@ -257,31 +257,31 @@ const GLIMMER_COMPAT = { supportsDeveloperRole: false, supportsReasoningEffort: 
 // Sampling is left unset on purpose: the server already applies the model card
 // defaults (temperature 1.0, top_p 0.95, top_k 64).
 const GLIMMER_MODELS: ProviderModelConfig[] = [
-	// Full-context entry for long sessions — the engine's max_model_len.
+	// Full-context entry for long sessions — 1,048,576 tokens (1M).
 	{
 		id: "heavy/Muse-Glimmer-1.5-30B-NVFP4",
 		name: "Muse-Glimmer-1.5-30B FULL (local)",
-		label: "768K",
+		label: "1024K",
 		input: ["text", "image"],
 		inputLimits: { images: { maxPerRequest: 16 } },
 		reasoning: true,
 		thinkingLevelMap: GLIMMER_THINKING,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 786432,
+		contextWindow: 1048576,
 		maxTokens: 32768,
 		compat: GLIMMER_COMPAT,
 	},
-	// Same model, shorter window: 264K = 264 * 1024, for parallel/short sessions.
+	// Same model, shorter window: 350K = 350 * 1024, for parallel/short sessions.
 	{
 		id: "heavy/glimmer",
-		name: "Muse-Glimmer-1.5-30B (local, 264K)",
-		label: "264K",
+		name: "Muse-Glimmer-1.5-30B (local, 350K)",
+		label: "350K",
 		input: ["text", "image"],
 		inputLimits: { images: { maxPerRequest: 16 } },
 		reasoning: true,
 		thinkingLevelMap: GLIMMER_THINKING,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 270336,
+		contextWindow: 358400,
 		maxTokens: 32768,
 		compat: GLIMMER_COMPAT,
 	},
