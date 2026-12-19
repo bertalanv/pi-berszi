@@ -21,7 +21,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
 | `tools-compact` | flat, box-free `bash`, `read`, and `write` rows — while running: `● bash $ <command> · 1.2s` (ticking elapsed time; `● read/write <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` / `⏺ write · 0.1s — <path>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output — for `write`, the written content. `edit` keeps the stock render so the diff stays visible. Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
-| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral model, and the local `strata` provider with the Qwen3.8-Flash-Next model — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm and basalt models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
+| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, and the local `strata` provider with the Qwen3.8-Flash-Next model — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm and basalt models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm` or `basalt` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
@@ -97,10 +97,14 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
 
   | model | contextWindow | maxTokens | input |
   |---|---|---|---|
-  | `heavy/Mistral-5-Nano` | 786432 | 24576 | text + image |
+  | `heavy/Mistral-5-Nano-FULL` | 786432 | 36864 | text + image |
+  | `heavy/Mistral-5-Nano` | 270336 | 36864 | text + image |
 
-  Served with `--vision dynamic`. Its Mistral support takes three reasoning levels on the
-  wire — `low`, `high` (the server default) and `max` — and converts the other names:
+  The `FULL` entry keeps the 768K context for long sessions; the plain entry uses a 264K
+  context (264 × 1024 = 270,336 tokens) for shorter, parallel sessions. Both are pi-side
+  aliases for the same loaded model, which Basalt accepts while one model is loaded.
+  Both use `--vision dynamic`. Mistral support takes three reasoning levels on the wire —
+  `low`, `high` (the server default) and `max` — and converts the other names:
   `off`/`minimal` → `low`, `medium` → `high`, `xhigh` → `max`. Thinking is therefore
   always on, the usual `high` session level rides the wire as `reasoning_effort: "high"`,
   and `low` (the compaction feature's summarization level) is accepted verbatim.

@@ -170,12 +170,13 @@ const STRATA_MODELS: ProviderModelConfig[] = [
 
 // --- Basalt provider ---------------------------------------------------------
 // The Basalt server (same box as vLLM, port 8090) serves the Mistral model
-// with --vision dynamic (text + image). Its Mistral support accepts three
-// reasoning levels on the wire — low, high (the server default) and max — and
-// converts the other names: off/minimal -> low, medium -> high, xhigh -> max.
-// So thinking is always on, the usual "high" session level rides the wire as
-// "high", and "low" (the compaction feature's summarization level) is
-// accepted verbatim.
+// with --vision dynamic (text + image). With one model loaded, Basalt accepts
+// any alias in chat requests, so -FULL and the plain id are two pi-side entries
+// for the same physical model. Its Mistral support accepts three reasoning
+// levels on the wire — low, high (the server default) and max — and converts
+// the other names: off/minimal -> low, medium -> high, xhigh -> max. So thinking
+// is always on, the usual "high" session level rides the wire as "high", and
+// "low" (the compaction feature's summarization level) is accepted verbatim.
 export const BASALT_PROVIDER = "basalt";
 const BASALT_BASE_URL = "http://100.116.35.7:8090/v1";
 // The Basalt server ignores the key; the literal dummy value marks the
@@ -195,6 +196,19 @@ const BASALT_THINKING = {
 // not take the Anthropic-style developer role.
 const BASALT_COMPAT = { supportsDeveloperRole: false, supportsReasoningEffort: true };
 const BASALT_MODELS: ProviderModelConfig[] = [
+	// Full-context entry for long sessions.
+	{
+		id: "heavy/Mistral-5-Nano-FULL",
+		name: "Mistral-5-Nano FULL (local)",
+		input: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: BASALT_THINKING,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 786432,
+		maxTokens: 36864,
+		compat: BASALT_COMPAT,
+	},
+	// Shorter-context entry for parallel/short sessions. 264K = 264 * 1024.
 	{
 		id: "heavy/Mistral-5-Nano",
 		name: "Mistral-5-Nano (local)",
@@ -202,8 +216,8 @@ const BASALT_MODELS: ProviderModelConfig[] = [
 		reasoning: true,
 		thinkingLevelMap: BASALT_THINKING,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 786432,
-		maxTokens: 24576,
+		contextWindow: 270336,
+		maxTokens: 36864,
 		compat: BASALT_COMPAT,
 	},
 ];
@@ -235,6 +249,7 @@ const VLLM_COMPACTION_RESERVES: Record<string, number> = {
 	"heavy/Qwen3.8-27B-VISION-YARN": 24576,
 };
 const BASALT_COMPACTION_RESERVES: Record<string, number> = {
+	"heavy/Mistral-5-Nano-FULL": 24576,
 	"heavy/Mistral-5-Nano": 24576,
 };
 // Which provider each reserve map is written under in settings.json.
