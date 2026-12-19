@@ -1,5 +1,5 @@
 import { compact, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { BASALT_PROVIDER, VLLM_PROVIDER } from "./models.js";
+import { BASALT_PROVIDER, GLIMMER_PROVIDER, VLLM_PROVIDER } from "./models.js";
 
 /**
  * berszi — compaction feature (low-effort summarization for local models)
@@ -9,7 +9,8 @@ import { BASALT_PROVIDER, VLLM_PROVIDER } from "./models.js";
  * that. For the local vLLM models that means a mechanical summarization
  * runs at full effort on slow local inference.
  *
- * When the active model belongs to a bundled local provider (vllm or basalt),
+ * When the active model belongs to a bundled local provider (vllm, basalt or
+ * glimmer),
  * this feature re-runs pi's own compact() for that model with the thinking
  * level pinned to "low" — same model, same cut point, same prompt, same
  * persistence; only the effort of the summarization call differs. Every other
@@ -43,7 +44,7 @@ const SUMMARY_OUTPUT_CAP = 38077;
 const SUMMARY_RESERVE_TOKENS = Math.ceil(SUMMARY_OUTPUT_CAP / 0.8); // 47,597
 // The bundled local providers (models.ts): their models compact at low
 // effort, everything else runs pi's built-in compaction.
-const LOCAL_PROVIDERS = [VLLM_PROVIDER, BASALT_PROVIDER];
+const LOCAL_PROVIDERS = [VLLM_PROVIDER, BASALT_PROVIDER, GLIMMER_PROVIDER];
 
 type FileOps = { read: Set<string>; edited: Set<string> };
 
@@ -70,7 +71,7 @@ const detachFns = new Map<ExtensionAPI, () => void>();
 
 export const compactionFeature = {
 	name: "compaction",
-	description: "compact local vllm/basalt sessions at low thinking effort (same model, pi's own compact())",
+	description: "compact local vllm/basalt/glimmer sessions at low thinking effort (same model, pi's own compact())",
 	enable(pi: ExtensionAPI): boolean {
 		if (detachFns.has(pi)) return true; // already attached to this object (idempotent)
 		try {

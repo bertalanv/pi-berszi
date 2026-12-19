@@ -21,10 +21,10 @@ change it here, commit, and `pi update --extensions` on the other machines.
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
 | `tools-compact` | flat, box-free `bash`, `read`, and `write` rows — while running: `● bash $ <command> · 1.2s` (ticking elapsed time; `● read/write <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` / `⏺ write · 0.1s — <path>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output — for `write`, the written content. `edit` keeps the stock render so the diff stays visible. Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
-| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, and the local `strata` provider with the Qwen3.8-Flash-Next model — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm and basalt models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
+| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, the local `strata` provider with the Qwen3.8-Flash-Next model, and the local `glimmer` provider with the Muse-Glimmer models — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm, basalt, and glimmer models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
-| `compaction` | when the active model is a local `vllm` or `basalt` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
+| `compaction` | when the active model is a local `vllm`, `basalt`, or `glimmer` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
 | `footer` | pi's stock status footer replaced with a two-line one for local-server monitoring across VMs: `host: ~/folder (branch) • session` (machine hostname prefixed, so you always know which VM you're on) and a stats line with the cache-health icon (`✓` ≥90%, `⚠` ≥80%, `✗` below — the latest response's cache hit rate, colored success/warning/error) plus the context usage `95.3%/200k` (yellow >70%, red >90%, no `(auto)` marker); no token/cost counters, no third line — extension statuses like pi-exa's "exa deep search: on" are gone. Model id (with provider in parens when several providers exist) stays on the right. Thresholds are constants at the top of `extensions/footer.ts` | on |
 | `bigpowers` | the full [bigpowers fork](https://github.com/bertalanv/bigpowers) — 80 agent skills (`.pi/skills`, registered as `/skill:*` only — the mirror prompt templates are intentionally not registered, so nothing shows up twice in the slash menu) and the `omp-hooks.ts` guard extension — as a git dependency (`github:bertalanv/bigpowers`), pinned to an exact fork commit in `package-lock.json`; re-sync the fork's `main`, then `npm install` here to move the fleet | on |
 
@@ -92,6 +92,30 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   uses for summarization), and `off` still sends `"low"` — with these Qwen-on-vLLM setups
   thinking is always on, so low is the floor.
 
+- provider `glimmer` at `http://100.116.35.7:8002/v1` (openai-completions, dummy key — the
+  server ignores it), the second vLLM instance on the same box, serving
+  `Muse-Glimmer-1.5-30B-NVFP4`
+
+  | model | contextWindow | maxTokens | input |
+  |---|---|---|---|
+  | `heavy/Muse-Glimmer-1.5-30B-NVFP4` | 786432 | 32768 | text + image |
+  | `heavy/glimmer` | 270336 | 32768 | text + image |
+
+  Same FULL/264K split as the Mistral pair, but on the two aliases the server actually
+  lists: vLLM validates the served model names (an invented `heavy/glimmer-FULL` gets a
+  404), so the 768K profile is the long name and the 264K profile (`264 × 1024` tokens) is
+  the short alias. Both hit one loaded model — the window difference is pi-side only, and
+  the model list shows a `768K` / `264K` label next to each.
+
+  The engine is `max_model_len: 786432`; the model takes up to 16 images per request (no
+  video) and tool calls work. Its reasoning accepts exactly `low`, `medium`, `high` and
+  `xhigh` on the wire (`off`/`minimal`/`max` answer 400, even though the request schema
+  lists them), and the template thinks at every level, so the map is 1:1 with `low` as the
+  floor: the usual `high` session level rides the wire as `reasoning_effort: "high"` and
+  `low` (the compaction feature's summarization level) is accepted verbatim. Sampling is
+  left unset — the server applies the model card defaults (temperature 1.0, top_p 0.95,
+  top_k 64).
+
 - provider `basalt` at `http://100.116.35.7:8090/v1` (openai-completions, dummy key — the
   Basalt server ignores it), same box as the vLLM server
 
@@ -125,8 +149,8 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   and no thinking map: for an unknown local URL pi's auto-detection already picks the
   "openai" thinking format with `supportsReasoningEffort` on, so the session's thinking
   level rides the wire as `reasoning_effort` and `off` sends no effort at all (unlike the
-  vLLM models, which think even at `off`). The low-effort compaction pin covers the vLLM
-  and Basalt models; a Strata session compacts with pi's built-in behavior.
+  vLLM models, which think even at `off`). The low-effort compaction pin covers the vLLM,
+  Basalt, and Glimmer models; a Strata session compacts with pi's built-in behavior.
 
 #### Default model
 
@@ -147,14 +171,16 @@ extension API for them). It runs only when the machine has no usable default of 
 
 A one-shot notice announces any change (`berszi: default model set to … (was …)`), and the
 write is atomic (tmp file + rename) touching only the two default fields. Disabling the
-feature clears a `vllm`/`basalt` default so it never dangles; the shipped default comes back on
+feature clears a default that points at one of its own providers (`vllm`, `basalt`,
+`strata`, `glimmer`) so it never dangles; the shipped default comes back on
 re-enable. Project-level `.pi/settings.json` defaults still win over the global file, same
 as pi's own default.
 
 #### Per-model compaction reserve
 
-The feature also ships the `compaction.modelOverrides["vllm/<model>"]` and
-`compaction.modelOverrides["basalt/<model>"]` entries in
+The feature also ships the `compaction.modelOverrides["vllm/<model>"]`,
+`compaction.modelOverrides["basalt/<model>"]` and
+`compaction.modelOverrides["glimmer/<model>"]` entries in
 `settings.json` — the trigger reserve (pi compacts at `contextWindow - reserveTokens`).
 Shipped values: `24,576` for every model except `VISION`, which is `38,077` (compact at
 224,067) to leave room for its longer iterative summaries. Missing entries are written
@@ -173,7 +199,7 @@ pi compacts long sessions with a summarization LLM call that **always runs at th
 session's thinking level** — there is no setting to change it. For a local model that
 means a mechanical summarization running at full effort on slow local inference.
 
-When the active model belongs to a bundled local provider (`vllm`, `basalt`), this
+When the active model belongs to a bundled local provider (`vllm`, `basalt`, `glimmer`), this
 feature re-runs pi's own `compact()` for that model with the thinking level pinned to
 **low**: same model, same cut point, same prompt, same persistence — only the effort of
 the summarization call differs. The match is on the provider, not a model-ID list, so

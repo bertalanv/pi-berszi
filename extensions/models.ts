@@ -5,7 +5,7 @@ import { getAgentDir, type ExtensionAPI, type ProviderModelConfig } from "@earen
 /**
  * spotlight — models feature (bundled model config)
  *
- * Mirror of the author's local vLLM, Basalt, and Strata providers, shipped inside the
+ * Mirror of the author's local vLLM, Basalt, Strata, and Glimmer providers, shipped inside the
  * extension: every machine that has berszi installed gets the same models
  * without the extension writing to models.json.
  * pi.registerProvider() is the supported extension API: the call is queued
@@ -222,9 +222,75 @@ const BASALT_MODELS: ProviderModelConfig[] = [
 	},
 ];
 
+// --- Glimmer provider --------------------------------------------------------
+// The second vLLM instance on the same box (port 8002) serves Muse-Glimmer-1.5-30B
+// in NVFP4 with a 786,432-token engine (max_model_len), text + image (up to 16
+// images per request) and tool calling. Unlike Basalt, vLLM validates the served
+// model names, so the FULL/264K split cannot invent a "-FULL" alias: the two
+// pi-side profiles use the two aliases the server actually lists — both hit the
+// same loaded model, the contextWindow difference is pi-side only.
+//   heavy/Muse-Glimmer-1.5-30B-NVFP4 -> the 768K profile (long sessions)
+//   heavy/glimmer                    -> the 264K profile (short/parallel sessions)
+export const GLIMMER_PROVIDER = "glimmer";
+const GLIMMER_BASE_URL = "http://100.116.35.7:8002/v1";
+// The server ignores the key; the literal dummy value marks the provider as
+// auth-configured so pi's model picker lists the models.
+const GLIMMER_API_KEY = "EMPTY";
+// The server takes exactly low, medium, high and xhigh on the wire and answers
+// 400 for off/minimal/max (its schema lists more, its template rejects them).
+// The chat template thinks at every level, so low is the floor — and low must
+// stay a supported level, because the compaction feature re-runs pi's compact()
+// at "low" for these models.
+const GLIMMER_THINKING = {
+	off: "low",
+	minimal: "low",
+	low: "low",
+	medium: "medium",
+	high: "high",
+	xhigh: "xhigh",
+	max: "xhigh",
+};
+// Same shape as VLLM_COMPAT/BASALT_COMPAT: supportsReasoningEffort is
+// load-bearing (the levels above ride the wire as reasoning_effort), and the
+// local server does not take the Anthropic-style developer role.
+const GLIMMER_COMPAT = { supportsDeveloperRole: false, supportsReasoningEffort: true };
+// Sampling is left unset on purpose: the server already applies the model card
+// defaults (temperature 1.0, top_p 0.95, top_k 64).
+const GLIMMER_MODELS: ProviderModelConfig[] = [
+	// Full-context entry for long sessions — the engine's max_model_len.
+	{
+		id: "heavy/Muse-Glimmer-1.5-30B-NVFP4",
+		name: "Muse-Glimmer-1.5-30B FULL (local)",
+		label: "768K",
+		input: ["text", "image"],
+		inputLimits: { images: { maxPerRequest: 16 } },
+		reasoning: true,
+		thinkingLevelMap: GLIMMER_THINKING,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 786432,
+		maxTokens: 32768,
+		compat: GLIMMER_COMPAT,
+	},
+	// Same model, shorter window: 264K = 264 * 1024, for parallel/short sessions.
+	{
+		id: "heavy/glimmer",
+		name: "Muse-Glimmer-1.5-30B (local, 264K)",
+		label: "264K",
+		input: ["text", "image"],
+		inputLimits: { images: { maxPerRequest: 16 } },
+		reasoning: true,
+		thinkingLevelMap: GLIMMER_THINKING,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 270336,
+		maxTokens: 32768,
+		compat: GLIMMER_COMPAT,
+	},
+];
+
 let vllmRegistered = false;
 let basaltRegistered = false;
 let strataRegistered = false;
+let glimmerRegistered = false;
 
 // --- Per-model compaction reserves ------------------------------------------
 // pi triggers auto-compaction at contextWindow - reserveTokens, with the
@@ -252,10 +318,15 @@ const BASALT_COMPACTION_RESERVES: Record<string, number> = {
 	"heavy/Mistral-5-Nano-FULL": 24576,
 	"heavy/Mistral-5-Nano": 24576,
 };
+const GLIMMER_COMPACTION_RESERVES: Record<string, number> = {
+	"heavy/Muse-Glimmer-1.5-30B-NVFP4": 24576,
+	"heavy/glimmer": 24576,
+};
 // Which provider each reserve map is written under in settings.json.
 const COMPACTION_RESERVE_SPECS = [
 	{ provider: VLLM_PROVIDER, reserves: VLLM_COMPACTION_RESERVES },
 	{ provider: BASALT_PROVIDER, reserves: BASALT_COMPACTION_RESERVES },
+	{ provider: GLIMMER_PROVIDER, reserves: GLIMMER_COMPACTION_RESERVES },
 ];
 
 // --- Shipped default model ---------------------------------------------------
@@ -375,14 +446,15 @@ function ensureDefaultModel(): { newDefault: string; previous: string } | undefi
 	// the user's choice — respect it.
 }
 
+// Providers the bundle registers; a default pointing at one of them must not
+// dangle after the feature is disabled.
+const BUNDLED_PROVIDERS = [VLLM_PROVIDER, BASALT_PROVIDER, STRATA_PROVIDER, GLIMMER_PROVIDER];
+
 /** Clear a dangling bundled-provider default (only ours; never the user's others). */
 function clearBundledDefault(): void {
 	const { settings } = readSettingsFile();
 	if (!settings) return;
-	if (
-		typeof settings.defaultProvider === "string" &&
-		(settings.defaultProvider === VLLM_PROVIDER || settings.defaultProvider === BASALT_PROVIDER)
-	) {
+	if (typeof settings.defaultProvider === "string" && BUNDLED_PROVIDERS.includes(settings.defaultProvider)) {
 		writeSettings(settings, { defaultProvider: undefined, defaultModel: undefined }); // keys dropped
 	}
 }
@@ -482,7 +554,7 @@ let defaultNotice: string | undefined;
 
 export const modelsFeature = {
 	name: "models",
-	description: "bundled vLLM + Basalt + Strata providers, default model, per-model compaction reserves",
+	description: "bundled vLLM + Basalt + Strata + Glimmer providers, default model, per-model compaction reserves",
 	enable(pi: ExtensionAPI): boolean {
 		let ok = false;
 		try {
@@ -520,9 +592,22 @@ export const modelsFeature = {
 		} catch {
 			// fail-open: provider simply absent
 		}
+		let glimmerOk = false;
+		try {
+			pi.registerProvider(GLIMMER_PROVIDER, {
+				baseUrl: GLIMMER_BASE_URL,
+				apiKey: GLIMMER_API_KEY,
+				api: "openai-completions",
+				models: GLIMMER_MODELS,
+			});
+			glimmerOk = true;
+		} catch {
+			// fail-open: provider simply absent
+		}
 		vllmRegistered = ok;
 		basaltRegistered = basaltOk;
 		strataRegistered = strataOk;
+		glimmerRegistered = glimmerOk;
 		// Settings.json maintenance runs even if registration failed: the
 		// settings fixes are independent, and a broken provider registration
 		// must not mask a stale default or missing reserves. (It will re-run
@@ -545,7 +630,7 @@ export const modelsFeature = {
 				}
 			});
 		}
-		return ok || basaltOk || strataOk;
+		return ok || basaltOk || strataOk || glimmerOk;
 	},
 	disable(pi: ExtensionAPI): boolean {
 		if (vllmRegistered) {
@@ -572,6 +657,14 @@ export const modelsFeature = {
 			}
 			strataRegistered = false;
 		}
+		if (glimmerRegistered) {
+			try {
+				pi.unregisterProvider(GLIMMER_PROVIDER);
+			} catch {
+				/* already gone */
+			}
+			glimmerRegistered = false;
+		}
 		try {
 			clearBundledDefault(); // the provider goes away; don't leave a dangling default
 			clearBundledCompactionReserves(); // ...or dangling reserve entries
@@ -581,6 +674,6 @@ export const modelsFeature = {
 		return true;
 	},
 	attached(): boolean {
-		return vllmRegistered || basaltRegistered || strataRegistered;
+		return vllmRegistered || basaltRegistered || strataRegistered || glimmerRegistered;
 	},
 };
