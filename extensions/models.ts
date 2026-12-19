@@ -5,7 +5,7 @@ import { getAgentDir, type ExtensionAPI, type ProviderModelConfig } from "@earen
 /**
  * spotlight — models feature (bundled model config)
  *
- * Mirror of the author's local vLLM and Strata providers, shipped inside the
+ * Mirror of the author's local vLLM, Basalt, and Strata providers, shipped inside the
  * extension: every machine that has berszi installed gets the same models
  * without the extension writing to models.json.
  * pi.registerProvider() is the supported extension API: the call is queued
@@ -168,7 +168,48 @@ const STRATA_MODELS: ProviderModelConfig[] = [
 	},
 ];
 
+// --- Basalt provider ---------------------------------------------------------
+// The Basalt server (same box as vLLM, port 8090) serves the Mistral model
+// with --vision dynamic (text + image). Its Mistral support accepts three
+// reasoning levels on the wire — low, high (the server default) and max — and
+// converts the other names: off/minimal -> low, medium -> high, xhigh -> max.
+// So thinking is always on, the usual "high" session level rides the wire as
+// "high", and "low" (the compaction feature's summarization level) is
+// accepted verbatim.
+export const BASALT_PROVIDER = "basalt";
+const BASALT_BASE_URL = "http://100.116.35.7:8090/v1";
+// The Basalt server ignores the key; the literal dummy value marks the
+// provider as auth-configured so pi's model picker lists the models.
+const BASALT_API_KEY = "EMPTY";
+const BASALT_THINKING = {
+	off: "low",
+	minimal: "low",
+	low: "low",
+	medium: "high",
+	high: "high",
+	xhigh: "max",
+	max: "max",
+};
+// Same shape as VLLM_COMPAT: supportsReasoningEffort is load-bearing (the
+// levels above ride the wire as reasoning_effort), and the local server does
+// not take the Anthropic-style developer role.
+const BASALT_COMPAT = { supportsDeveloperRole: false, supportsReasoningEffort: true };
+const BASALT_MODELS: ProviderModelConfig[] = [
+	{
+		id: "heavy/Mistral-5-Nano",
+		name: "Mistral-5-Nano (local)",
+		input: ["text", "image"],
+		reasoning: true,
+		thinkingLevelMap: BASALT_THINKING,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 786432,
+		maxTokens: 24576,
+		compat: BASALT_COMPAT,
+	},
+];
+
 let vllmRegistered = false;
+let basaltRegistered = false;
 let strataRegistered = false;
 
 // --- Per-model compaction reserves ------------------------------------------
@@ -193,6 +234,14 @@ const VLLM_COMPACTION_RESERVES: Record<string, number> = {
 	"heavy/Qwen3.8-27B-FP8-YARN": 24576,
 	"heavy/Qwen3.8-27B-VISION-YARN": 24576,
 };
+const BASALT_COMPACTION_RESERVES: Record<string, number> = {
+	"heavy/Mistral-5-Nano": 24576,
+};
+// Which provider each reserve map is written under in settings.json.
+const COMPACTION_RESERVE_SPECS = [
+	{ provider: VLLM_PROVIDER, reserves: VLLM_COMPACTION_RESERVES },
+	{ provider: BASALT_PROVIDER, reserves: BASALT_COMPACTION_RESERVES },
+];
 
 // --- Shipped default model ---------------------------------------------------
 // The bundle makes the vision model the default for new sessions — but only
@@ -311,11 +360,14 @@ function ensureDefaultModel(): { newDefault: string; previous: string } | undefi
 	// the user's choice — respect it.
 }
 
-/** Clear a dangling vllm default (only our provider's; never the user's others). */
+/** Clear a dangling bundled-provider default (only ours; never the user's others). */
 function clearBundledDefault(): void {
 	const { settings } = readSettingsFile();
 	if (!settings) return;
-	if (typeof settings.defaultProvider === "string" && settings.defaultProvider === VLLM_PROVIDER) {
+	if (
+		typeof settings.defaultProvider === "string" &&
+		(settings.defaultProvider === VLLM_PROVIDER || settings.defaultProvider === BASALT_PROVIDER)
+	) {
 		writeSettings(settings, { defaultProvider: undefined, defaultModel: undefined }); // keys dropped
 	}
 }
@@ -339,8 +391,10 @@ function ensureCompactionReserves(): string | undefined {
 		// Fresh machine: pi owns this file; creating it with just the
 		// compaction block is safe — pi merges field-by-field on save.
 		const overrides: Record<string, { reserveTokens: number }> = {};
-		for (const [modelId, reserve] of Object.entries(VLLM_COMPACTION_RESERVES)) {
-			overrides[`${VLLM_PROVIDER}/${modelId}`] = { reserveTokens: reserve };
+		for (const { provider, reserves } of COMPACTION_RESERVE_SPECS) {
+			for (const [modelId, reserve] of Object.entries(reserves)) {
+				overrides[`${provider}/${modelId}`] = { reserveTokens: reserve };
+			}
 		}
 		if (writeSettings(undefined, { compaction: { modelOverrides: overrides } })) {
 			return "compaction reserves set for the bundled models";
@@ -355,25 +409,29 @@ function ensureCompactionReserves(): string | undefined {
 	const compaction = (compactionRaw ?? {}) as Record<string, unknown>;
 	const overrides = { ...((compaction.modelOverrides ?? {}) as Record<string, unknown>) };
 	const changed: string[] = [];
-	for (const [modelId, shipped] of Object.entries(VLLM_COMPACTION_RESERVES)) {
-		const key = `${VLLM_PROVIDER}/${modelId}`;
-		const current = overrideReserve(overrides, key);
-		if (current !== undefined) continue; // correct or locally tuned: hands off
-		let source = overrides[key]; // entry with other fields, e.g. keepRecentTokens
-		let value = shipped;
-		for (const legacy of LEGACY_PROVIDER_NAMES) {
-			const legacyKey = `${legacy}/${modelId}`;
-			const legacyValue = overrideReserve(overrides, legacyKey);
-			if (legacyValue === undefined) continue;
-			value = legacyValue; // same server's old name: keep the chosen value
-			source = overrides[legacyKey];
-			delete overrides[legacyKey];
-			break;
+	for (const { provider, reserves } of COMPACTION_RESERVE_SPECS) {
+		for (const [modelId, shipped] of Object.entries(reserves)) {
+			const key = `${provider}/${modelId}`;
+			const current = overrideReserve(overrides, key);
+			if (current !== undefined) continue; // correct or locally tuned: hands off
+			let source = overrides[key]; // entry with other fields, e.g. keepRecentTokens
+			let value = shipped;
+			if (provider === VLLM_PROVIDER) {
+				for (const legacy of LEGACY_PROVIDER_NAMES) {
+					const legacyKey = `${legacy}/${modelId}`;
+					const legacyValue = overrideReserve(overrides, legacyKey);
+					if (legacyValue === undefined) continue;
+					value = legacyValue; // same server's old name: keep the chosen value
+					source = overrides[legacyKey];
+					delete overrides[legacyKey];
+					break;
+				}
+			}
+			const entry = { ...(source && typeof source === "object" ? (source as Record<string, unknown>) : {}) };
+			entry.reserveTokens = value;
+			overrides[key] = entry;
+			changed.push(value === shipped ? key : `${key}=${value}`);
 		}
-		const entry = { ...(source && typeof source === "object" ? (source as Record<string, unknown>) : {}) };
-		entry.reserveTokens = value;
-		overrides[key] = entry;
-		changed.push(value === shipped ? key : `${key}=${value}`);
 	}
 	if (!changed.length) return;
 	if (!writeSettings(settings, { compaction: { ...compaction, modelOverrides: overrides } })) return;
@@ -391,11 +449,13 @@ function clearBundledCompactionReserves(): void {
 	if (overridesRaw === undefined || overridesRaw === null || typeof overridesRaw !== "object" || Array.isArray(overridesRaw)) return;
 	const overrides = { ...(overridesRaw as Record<string, unknown>) };
 	let changed = false;
-	for (const [modelId, shipped] of Object.entries(VLLM_COMPACTION_RESERVES)) {
-		const key = `${VLLM_PROVIDER}/${modelId}`;
-		if (overrideReserve(overrides, key) === shipped) {
-			delete overrides[key]; // bundled value under our provider: we own it
-			changed = true;
+	for (const { provider, reserves } of COMPACTION_RESERVE_SPECS) {
+		for (const [modelId, shipped] of Object.entries(reserves)) {
+			const key = `${provider}/${modelId}`;
+			if (overrideReserve(overrides, key) === shipped) {
+				delete overrides[key]; // bundled value under our provider: we own it
+				changed = true;
+			}
 		}
 	}
 	if (!changed) return;
@@ -407,7 +467,7 @@ let defaultNotice: string | undefined;
 
 export const modelsFeature = {
 	name: "models",
-	description: "bundled vLLM + Strata providers, default model, per-model compaction reserves",
+	description: "bundled vLLM + Basalt + Strata providers, default model, per-model compaction reserves",
 	enable(pi: ExtensionAPI): boolean {
 		let ok = false;
 		try {
@@ -418,6 +478,18 @@ export const modelsFeature = {
 				models: VLLM_MODELS,
 			});
 			ok = true;
+		} catch {
+			// fail-open: provider simply absent
+		}
+		let basaltOk = false;
+		try {
+			pi.registerProvider(BASALT_PROVIDER, {
+				baseUrl: BASALT_BASE_URL,
+				apiKey: BASALT_API_KEY,
+				api: "openai-completions",
+				models: BASALT_MODELS,
+			});
+			basaltOk = true;
 		} catch {
 			// fail-open: provider simply absent
 		}
@@ -434,6 +506,7 @@ export const modelsFeature = {
 			// fail-open: provider simply absent
 		}
 		vllmRegistered = ok;
+		basaltRegistered = basaltOk;
 		strataRegistered = strataOk;
 		// Settings.json maintenance runs even if registration failed: the
 		// settings fixes are independent, and a broken provider registration
@@ -457,7 +530,7 @@ export const modelsFeature = {
 				}
 			});
 		}
-		return ok || strataOk;
+		return ok || basaltOk || strataOk;
 	},
 	disable(pi: ExtensionAPI): boolean {
 		if (vllmRegistered) {
@@ -467,6 +540,14 @@ export const modelsFeature = {
 				/* already gone */
 			}
 			vllmRegistered = false;
+		}
+		if (basaltRegistered) {
+			try {
+				pi.unregisterProvider(BASALT_PROVIDER);
+			} catch {
+				/* already gone */
+			}
+			basaltRegistered = false;
 		}
 		if (strataRegistered) {
 			try {
@@ -485,6 +566,6 @@ export const modelsFeature = {
 		return true;
 	},
 	attached(): boolean {
-		return vllmRegistered || strataRegistered;
+		return vllmRegistered || basaltRegistered || strataRegistered;
 	},
 };

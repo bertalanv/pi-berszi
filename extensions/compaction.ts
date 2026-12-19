@@ -1,5 +1,5 @@
 import { compact, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { VLLM_PROVIDER } from "./models.js";
+import { BASALT_PROVIDER, VLLM_PROVIDER } from "./models.js";
 
 /**
  * berszi — compaction feature (low-effort summarization for local models)
@@ -9,21 +9,21 @@ import { VLLM_PROVIDER } from "./models.js";
  * that. For the local vLLM models that means a mechanical summarization
  * runs at full effort on slow local inference.
  *
- * When the active model belongs to the bundled vllm provider, this feature
- * re-runs pi's own compact() for that model with the thinking level pinned
- * to "low" — same model, same cut point, same prompt, same persistence;
- * only the effort of the summarization call differs. Every other model
- * (cloud Qwen, DeepSeek, Claude via pi-claude-bridge, ...) is left alone:
- * the hook returns undefined and pi compacts as usual.
+ * When the active model belongs to a bundled local provider (vllm or basalt),
+ * this feature re-runs pi's own compact() for that model with the thinking
+ * level pinned to "low" — same model, same cut point, same prompt, same
+ * persistence; only the effort of the summarization call differs. Every other
+ * model (cloud Qwen, DeepSeek, Claude via pi-claude-bridge, ...) is left
+ * alone: the hook returns undefined and pi compacts as usual.
  *
  * The match is on the provider, not a model-ID list, so the feature cannot
  * silently drift out of sync with the models feature: every model the
- * bundle registers under the vllm provider is covered, plus any vllm model
- * a local models.json adds under the same provider.
+ * bundle registers under those providers is covered, plus any model a local
+ * models.json adds under the same provider IDs.
  *
- * "low" only reaches vLLM because models.ts keeps it a supported thinking
- * level (a nulled thinkingLevelMap entry would clamp it upward) and maps it
- * to the wire value the server accepts.
+ * "low" only reaches the servers because models.ts keeps it a supported
+ * thinking level (a nulled thinkingLevelMap entry would clamp it upward) and
+ * maps it to a wire value the server accepts.
  *
  * On failure: one short warning, then pi's built-in compaction. Never
  * cancels, never crashes the session; an aborted (Esc) compaction is silent.
@@ -41,6 +41,9 @@ const LOW_EFFORT_THINKING_LEVEL = "low";
 // below SUMMARY_OUTPUT_CAP keeps maxTokens as its (lower) cap.
 const SUMMARY_OUTPUT_CAP = 38077;
 const SUMMARY_RESERVE_TOKENS = Math.ceil(SUMMARY_OUTPUT_CAP / 0.8); // 47,597
+// The bundled local providers (models.ts): their models compact at low
+// effort, everything else runs pi's built-in compaction.
+const LOCAL_PROVIDERS = [VLLM_PROVIDER, BASALT_PROVIDER];
 
 type FileOps = { read: Set<string>; edited: Set<string> };
 
@@ -67,13 +70,13 @@ const detachFns = new Map<ExtensionAPI, () => void>();
 
 export const compactionFeature = {
 	name: "compaction",
-	description: "compact local vLLM sessions at low thinking effort (same model, pi's own compact())",
+	description: "compact local vllm/basalt sessions at low thinking effort (same model, pi's own compact())",
 	enable(pi: ExtensionAPI): boolean {
 		if (detachFns.has(pi)) return true; // already attached to this object (idempotent)
 		try {
 			const off = pi.on("session_before_compact", async (event, ctx) => {
 				const model = ctx.model;
-				if (!model || model.provider !== VLLM_PROVIDER) return; // built-in compaction
+				if (!model || !LOCAL_PROVIDERS.includes(model.provider)) return; // built-in compaction
 				// Already aborted (Esc landed before the hook ran): compact() would not
 				// throw on a pre-aborted signal — it would return an empty summary, and
 				// returning that would persist a useless compaction entry. Do nothing.
