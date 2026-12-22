@@ -1,4 +1,4 @@
-import type { ExtensionAPI, Theme, ToolRendererResolver, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import { renderDiff, type ExtensionAPI, type Theme, type ToolRendererResolver, type ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 /**
@@ -7,7 +7,8 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
  * The stock tool row is a boxed shell: a leading blank line plus a Box with
  * one line of padding top and bottom on a full-width background, so even a
  * settled, result-hidden row still owns ~4 colored lines. This feature
- * replaces the `bash`, `read`, and `write` rows with flat, box-free lines:
+ * replaces the `bash`, `read`, `write`, and `edit` rows with flat,
+ * box-free lines:
  *
  *   bash live:      ● bash $ git log --oneline | head -5 · 1.2s
  *                   <streaming output tail>
@@ -16,6 +17,7 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
  *   read live:      ● read /path/to/file:10-40
  *   read settled:   ⏺ read · 0.1s — /path/to/file:10-40
  *   write settled:  ⏺ write · 0.1s — /path/to/file
+ *   edit settled:   ⏺ edit · 0.3s — /path/to/file
  *   expanded:       the full call header (dim), then the full output
  *                   (Ctrl+O / click, same as every other row)
  *
@@ -23,10 +25,13 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
  * (· 1.2s) while the tool executes — useful to watch long test commands
  * run; it is replaced by the final duration on the settled line.
  *
- * `edit` deliberately keeps the stock renderer: its result (the diff) is
- * what the user wants to see without an extra click. For `write`, the
- * expanded view shows the written content from the call arguments (the
- * result itself is only "Successfully wrote to <path>").
+ * `edit` was previously left stock on purpose (its diff stayed visible
+ * without an extra click), but the stock row is a Box with a full-width
+ * success background plus the diff — so `edit` is claimed too, and its
+ * diff only shows on expand, rendered through pi's public `renderDiff()`
+ * from `result.details.diff`. For `write`, the expanded view shows the
+ * written content from the call arguments (the result itself is only
+ * "Successfully wrote to <path>").
  *
  * How it works: pi.registerToolRenderer() (public API) swaps the rendering
  * of the claimed tools only — execution, schema, model context, and every
@@ -60,6 +65,9 @@ interface ToolArgs {
 	content?: unknown;
 	offset?: unknown;
 	limit?: unknown;
+	edits?: unknown;
+	oldText?: unknown;
+	newText?: unknown;
 }
 
 const argsOf = (args: unknown): ToolArgs => (args ?? {}) as ToolArgs;
@@ -87,6 +95,7 @@ function pathPreview(args: ToolArgs): string {
 function expandedHeader(tool: string, args: ToolArgs): string {
 	if (tool === "read") return `read ${pathPreview(args) || "(no path)"}`;
 	if (tool === "write") return `write ${typeof args.path === "string" ? args.path : "(no path)"}`;
+	if (tool === "edit") return `edit ${typeof args.path === "string" ? args.path : "(no path)"}`;
 	return `$ ${typeof args.command === "string" && args.command ? args.command : "(no command)"}`;
 }
 
@@ -94,6 +103,60 @@ function expandedHeader(tool: string, args: ToolArgs): string {
  *  confirmation, so the expanded view shows the arguments instead. */
 const writtenContentOf = (args: ToolArgs): string =>
 	typeof args.content === "string" ? (args.content as string) : "";
+
+interface EditPair {
+	oldText: string;
+	newText: string;
+}
+
+const isEditPair = (v: unknown): v is EditPair =>
+	!!v && typeof v === "object" && typeof (v as EditPair).oldText === "string" && typeof (v as EditPair).newText === "string";
+
+/** The edits of an `edit` call, in any shape pi accepts: an `edits` array,
+ *  a legacy single `{ oldText, newText }` pair, or `edits` as a JSON string
+ *  (some models send it that way; pi's prepareArguments normalizes it). */
+function editsOf(args: ToolArgs): EditPair[] {
+	let list: unknown = args.edits;
+	if (typeof list === "string") {
+		try {
+			const parsed = JSON.parse(list);
+			list = Array.isArray(parsed) ? parsed : isEditPair(parsed) ? [parsed] : [];
+		} catch {
+			return [];
+		}
+	}
+	if (Array.isArray(list)) return list.filter(isEditPair);
+	if (isEditPair(args)) return [args];
+	return [];
+}
+
+/** The display diff pi computed for a settled `edit` result. */
+const editDiffOf = (result: unknown): string | undefined => {
+	const d = (result ?? {}) as { details?: { diff?: unknown } };
+	return typeof d.details?.diff === "string" && d.details.diff ? d.details.diff : undefined;
+};
+
+/** Fallback diff from the call arguments alone — for stored results that
+ *  predate `details.diff`. `-` lines are the old text, `+` the new text. */
+function editsFallbackOf(args: ToolArgs): string {
+	const edits = editsOf(args);
+	if (!edits.length) return "";
+	return edits
+		.map((e) =>
+			[...e.oldText.split("\n").map((l) => `-${l}`), ...e.newText.split("\n").map((l) => `+${l}`)].join("\n"),
+		)
+		.join("\n");
+}
+
+/** `renderDiff` (public pi API) with a plain-text fallback if the theme
+ *  has not been initialized yet. */
+const renderDiffSafe = (diff: string): string => {
+	try {
+		return renderDiff(diff);
+	} catch {
+		return diff;
+	}
+};
 
 // ── Rendering ──────────────────────────────────────────────────────────
 
@@ -110,6 +173,9 @@ interface Spec {
 	preview: string;
 	header: string;
 	output: string;
+	/** expanded kind only: `output` is already themed (renderDiff) and
+	 *  must not be re-wrapped in toolOutput. */
+	diff?: boolean;
 	/** live kind only: when execution started (row-local state) — the live
 	 *  line appends a ticking `· <elapsed>` after the preview. */
 	startedAt: number | undefined;
@@ -228,7 +294,9 @@ class CompactToolLine {
 			case "expanded": {
 				const ls: string[] = [];
 				ls.push(...wrapTextWithAnsi(t.fg("dim", header), w));
-				if (output) ls.push(...wrapTextWithAnsi(t.fg("toolOutput", output), w));
+				if (output) {
+					ls.push(...(this.spec.diff ? wrapTextWithAnsi(output, w) : wrapTextWithAnsi(t.fg("toolOutput", output), w)));
+				}
 				lines = ls;
 				break;
 			}
@@ -242,10 +310,10 @@ class CompactToolLine {
 
 // ── Renderer ───────────────────────────────────────────────────────────
 
-/** Claimed tools. `edit` stays stock on purpose (see header). */
-const TOOLS = new Set(["bash", "read", "write"]);
+/** Claimed tools. */
+const TOOLS = new Set(["bash", "read", "write", "edit"]);
 /** Tools whose preview is a path (left-truncated) rather than a command. */
-const PATH_TOOLS = new Set(["read", "write"]);
+const PATH_TOOLS = new Set(["read", "write", "edit"]);
 
 interface CompactContext {
 	args?: Record<string, unknown>;
@@ -309,6 +377,10 @@ const specOf = (
 	startedAt?: number,
 ): Omit<Spec, "theme"> => {
 	const args = argsOf(ctx.args);
+	const isError = ctx.isError === true;
+	// Expanded `edit` shows the diff (pi's own rendering when the result
+	// carries one, else the args fallback); a failed edit shows the error.
+	const editDiff = toolName === "edit" && kind === "expanded" ? editDiffOf(result) : undefined;
 	return {
 		kind,
 		toolName,
@@ -318,13 +390,20 @@ const specOf = (
 		header: expandedHeader(toolName, args),
 		output:
 			kind === "partial" || kind === "expanded"
-				? toolName === "write"
-					? writtenContentOf(args) || outputOf(result)
-					: outputOf(result)
+				? toolName === "edit"
+					? editDiff
+						? renderDiffSafe(editDiff)
+						: isError
+							? outputOf(result)
+							: editsFallbackOf(args) || outputOf(result)
+					: toolName === "write"
+						? writtenContentOf(args) || outputOf(result)
+						: outputOf(result)
 				: "",
+		diff: !!editDiff,
 		startedAt: kind === "live" ? startedAt : undefined,
 		durationMs: ctx.durationMs,
-		isError: ctx.isError === true,
+		isError,
 	};
 };
 
@@ -385,7 +464,7 @@ const resolver: ToolRendererResolver = (toolName, next): ToolRenderers | undefin
 
 export const toolsCompactFeature = {
 	name: "tools-compact",
-	description: "flat one-line bash/read/write rows (command or path + duration, no tool box, live elapsed timer)",
+	description: "flat one-line bash/read/write/edit rows (command or path + duration, no tool box, live elapsed timer)",
 	enable(pi: ExtensionAPI): boolean {
 		if (typeof pi.registerToolRenderer !== "function") return false;
 		try {

@@ -20,7 +20,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | Feature | Carries | Default |
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
-| `tools-compact` | flat, box-free `bash`, `read`, and `write` rows — while running: `● bash $ <command> · 1.2s` (ticking elapsed time; `● read/write <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` / `⏺ write · 0.1s — <path>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output — for `write`, the written content. `edit` keeps the stock render so the diff stays visible. Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
+| `tools-compact` | flat, box-free `bash`, `read`, `write`, and `edit` rows — while running: `● bash $ <command> · 1.2s` (ticking elapsed time; `● read/write/edit <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` / `⏺ write · 0.1s — <path>` / `⏺ edit · 0.3s — <path>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output — for `write`, the written content; for `edit`, the diff. No background color (the stock `edit` row is a greenish success Box). Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
 | `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, the local `strata` provider with the Qwen3.8-Flash-Next model, and the local `glimmer` provider with the Muse-Glimmer models — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `vllm/heavy/Qwen3.8-27B-FP8-VISION` as the default model for new sessions, per-model compaction reserves for the vllm, basalt, and glimmer models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
@@ -38,37 +38,39 @@ change it here, commit, and `pi update --extensions` on the other machines.
   the result lands, the row collapses to a compact header: `⏺ bash · 0.3s` for command
   tools, `⏺ read specs/state.yaml` (path kept) for file tools. Click the row or press
   Ctrl+O to re-expand; rows you touch are never re-folded. Failed rows compact the same
-  way, with a `✗` marker. The `edit` tool is left native: its diff is the point of the row.
+  way, with a `✗` marker. Self-shell rows (`edit`, and the tools `tools-compact` claims)
+  render themselves instead.
 - Display-only: the session file, model context, and compaction are never touched.
 
 ### tools-compact
 
 The stock tool row is a boxed shell — a leading blank line plus one line of padding top
 and bottom on a full-width background — so even a folded row owns ~4 colored lines.
-This feature replaces the `bash`, `read`, and `write` rows with flat lines, rendering-only via
+This feature replaces the `bash`, `read`, `write`, and `edit` rows with flat lines, rendering-only via
 the public `pi.registerToolRenderer()` API (execution, schema, and model context are
 unchanged; every other tool is delegated to the stock renderer):
 
 - **Running** — `● bash $ <command>`, `● read <path>` (plus `:start-end` when an
-  offset/limit was given), or `● write <path>`, truncated to the terminal width, with a
-  ticking elapsed time after the preview (`· 1.2s`) while the tool executes — useful to
-  watch long test commands run — plus the streaming output tail (last 12 lines). The
-  timer is replaced by the final duration on the settled line.
+  offset/limit was given), `● write <path>`, or `● edit <path>`, truncated to the
+  terminal width, with a ticking elapsed time after the preview (`· 1.2s`) while the
+  tool executes — useful to watch long test commands run — plus the streaming output
+  tail (last 12 lines). The timer is replaced by the final duration on the settled line.
 - **Settled** — one line: `⏺ bash · 0.3s — <command first line>`,
-  `⏺ read · 0.1s — <path>`, or `⏺ write · 0.1s — <path>`; `✗` in error color on
-  failure. Long commands truncate from the right, long paths from the left
-  (`…/tail-of-path`) so the meaningful part survives. The duration comes from the
-  renderer context; old sessions without recorded durations show the line without it.
+  `⏺ read · 0.1s — <path>`, `⏺ write · 0.1s — <path>`, or `⏺ edit · 0.3s — <path>`;
+  `✗` in error color on failure. Long commands truncate from the right, long paths from
+  the left (`…/tail-of-path`) so the meaningful part survives. The duration comes from
+  the renderer context; old sessions without recorded durations show the line without it.
 - **Expanded** (click the line or Ctrl+O, same as every other row) — the full header
-  (command / read path / write path) in dim, then the full untruncated output. For
-  `write` the body is the written content taken from the call arguments (the stock
-  result text is only "Successfully wrote to <path>").
-- **`edit` stays stock on purpose** — its result (the diff) is what you want to see
-  without an extra click.
+  (command / read path / write path / edit path) in dim, then the full untruncated
+  output. For `write` the body is the written content taken from the call arguments (the
+  stock result text is only "Successfully wrote to <path>"). For `edit` the body is
+  the diff, rendered with pi's `renderDiff()` from `result.details.diff` (fallback:
+  `-old`/`+new` lines from the call arguments when a stored result has no diff).
+  Unlike the stock `edit` row, none of it carries the greenish success background.
 
 It coexists with `display` (spotlight): spotlight's fold skips self-shell rows, so it
 keeps owning live expand/collapse and the header fold for every tool but the claimed
-ones. Turning the feature off restores the stock boxed rows for new bash/read/write
+ones. Turning the feature off restores the stock boxed rows for new bash/read/write/edit
 rows; rows already on screen keep their look until `/reload`. Adding another tool is a
 matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`.
 
