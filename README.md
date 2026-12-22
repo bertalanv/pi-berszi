@@ -21,7 +21,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
 | `tools-compact` | flat, box-free `bash`, `read`, `write`, and `edit` rows — while running: `● bash $ <command> · 1.2s` (ticking elapsed time; `● read/write/edit <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` / `⏺ write · 0.1s — <path>` / `⏺ edit · 0.3s — <path>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output — for `write`, the written content; for `edit`, the diff. No background color (the stock `edit` row is a greenish success Box). Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
-| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, the local `strata` provider with the Qwen3.8-Flash-Next model, and the local `glimmer` provider with the Muse-Glimmer models — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `glimmer/heavy/glimmer` at `high` thinking as the default for new sessions, per-model compaction reserves for the vllm, basalt, and glimmer models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
+| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, the local `strata` provider with the Qwen3.8-Flash-Next model, and the local `glimmer` provider with the Muse-Glimmer models — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `glimmer/heavy/glimmer` at `xhigh` thinking as the default for new sessions, per-model compaction reserves for the vllm, basalt, and glimmer models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm`, `basalt`, or `glimmer` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
@@ -89,7 +89,7 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   | `heavy/Qwen3.8-27B-FP8-YARN` | 730000 | 49152 | text |
   | `heavy/Qwen3.8-27B-VISION-YARN` | 500000 | 49152 | text + image |
 
-  All seven run thinking with the graded wire map: the usual `high` session level maps to
+  All seven run thinking with the graded wire map: the usual `xhigh` session level maps to
   `reasoning_effort: "xhigh"` on the wire, `low` to `"low"` (which the compaction feature
   uses for summarization), and `off` still sends `"low"` — with these Qwen-on-vLLM setups
   thinking is always on, so low is the floor.
@@ -113,7 +113,7 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   video) and tool calls work. Its reasoning accepts exactly `low`, `medium`, `high` and
   `xhigh` on the wire (`off`/`minimal`/`max` answer 400, even though the request schema
   lists them), and the template thinks at every level, so the map is 1:1 with `low` as the
-  floor: the usual `high` session level rides the wire as `reasoning_effort: "high"` and
+  floor: the usual `xhigh` session level rides the wire as `reasoning_effort: "xhigh"` and
   `low` (the compaction feature's summarization level) is accepted verbatim. Sampling is
   left unset — the server applies the model card defaults (temperature 1.0, top_p 0.95,
   top_k 64).
@@ -132,7 +132,7 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   Both use `--vision dynamic`. Mistral support takes three reasoning levels on the wire —
   `low`, `high` (the server default) and `max` — and converts the other names:
   `off`/`minimal` → `low`, `medium` → `high`, `xhigh` → `max`. Thinking is therefore
-  always on, the usual `high` session level rides the wire as `reasoning_effort: "high"`,
+  always on, the usual `xhigh` session level rides the wire as `reasoning_effort: "max"`,
   and `low` (the compaction feature's summarization level) is accepted verbatim.
 
 - provider `strata` at `http://100.116.35.7:8080/v1` (openai-completions, dummy key —
@@ -156,7 +156,7 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
 
 #### Default model
 
-The feature also ships `(glimmer) heavy/glimmer • high` as the **default for new
+The feature also ships `(glimmer) heavy/glimmer • xhigh` as the **default for new
 sessions**, written into `defaultProvider`/`defaultModel`/`defaultThinkingLevel` in
 the agent's `settings.json` — the only mechanism pi provides for startup defaults
 (there is no extension API for them). It runs only when the machine has no usable
@@ -173,8 +173,9 @@ default of its own (or still carries one of the bundle's own earlier defaults):
   **respected, never overwritten** — Ctrl+S a different model and it sticks
 
 `defaultThinkingLevel` is written together with a shipped/migrated default (and
-filled in if the shipped default is already set but no level was ever chosen); an
-explicit level is left alone. A one-shot notice announces any change (`berszi:
+filled in if the shipped default is already set but no level was ever chosen, or
+still carries an earlier shipped level such as `high`); any other explicit level
+is left alone. A one-shot notice announces any change (`berszi:
 default model set to … (was …)`), and the write is atomic (tmp file + rename)
 touching only the three default fields. Disabling the feature clears a default
 that points at one of its own providers (`vllm`, `basalt`, `strata`, `glimmer`)
