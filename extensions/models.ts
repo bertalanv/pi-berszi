@@ -330,28 +330,36 @@ const COMPACTION_RESERVE_SPECS = [
 ];
 
 // --- Shipped default model ---------------------------------------------------
-// The bundle makes the vision model the default for new sessions — but only
-// when the machine has no usable default of its own (or still carries one of
-// the bundle's own earlier defaults). pi resolves startup models from
-// settings.json (defaultProvider + defaultModel); there is no extension API
-// for defaults, so the feature maintains those two fields in
-// <agent dir>/settings.json itself, touching nothing else:
-//   - no default at all            -> set the shipped default
+// The bundle makes glimmer/heavy/glimmer at high thinking the default for new
+// sessions — but only when the machine has no usable default of its own (or
+// still carries one of the bundle's own earlier defaults). pi resolves
+// startup models from settings.json (defaultProvider + defaultModel +
+// defaultThinkingLevel); there is no extension API for defaults, so the
+// feature maintains those three fields in <agent dir>/settings.json itself,
+// touching nothing else:
+//   - no default at all            -> set the shipped default (all three)
 //   - a legacy name of this server -> rewrite the provider to vllm, keeping
 //                                     the model choice if it is one of ours
 //   - an earlier bundle default    -> migrate to the current default
-//   - vllm + a model we no longer ship -> fix the model, keep the provider
+//   - vllm/glimmer + a model we no longer ship -> fix to the shipped default
 //   - any other resolvable default -> respected, never overwritten
-// Disabling the feature clears a dangling vllm default (the provider goes
-// away with it). Project-level .pi/settings.json defaults still win over the
-// global file, exactly like pi's own Ctrl+S default.
+// defaultThinkingLevel is only written together with a shipped/migrated
+// default (or filled in when the shipped default is present but no level was
+// ever set); an explicit level the user chose is left alone, and disabling
+// the feature does not drop it. Disabling the feature clears a dangling
+// bundled-provider default (the provider goes away with it).
+// Project-level .pi/settings.json defaults still win over the global file,
+// exactly like pi's own Ctrl+S default.
 
-const DEFAULT_MODEL_ID = "heavy/Qwen3.8-27B-FP8-VISION";
-// Model ids the bundle itself previously shipped as the default. Boxes that
-// carry them got that choice from an earlier bundle release, not from the
-// user, so they migrate to the current default like any other legacy state
-// (any other shipped model is still the user's choice and stays respected).
-const LEGACY_DEFAULT_MODELS = ["heavy/Qwen3.8-27B-FP8"];
+const DEFAULT_PROVIDER = GLIMMER_PROVIDER;
+const DEFAULT_MODEL_ID = "heavy/glimmer";
+const DEFAULT_THINKING_LEVEL = "high";
+// Model ids the bundle itself previously shipped as the default (all under
+// the vllm provider). Boxes that carry them got that choice from an earlier
+// bundle release, not from the user, so they migrate to the current default
+// like any other legacy state (any other shipped model is still the user's
+// choice and stays respected).
+const LEGACY_DEFAULT_MODELS = ["heavy/Qwen3.8-27B-FP8", "heavy/Qwen3.8-27B-FP8-VISION"];
 // Provider names this local server carried on the author's machines before
 // the bundle; settings.json files from that era still reference them.
 const LEGACY_PROVIDER_NAMES = ["vllm-tailscale", "vllm-local"];
@@ -386,58 +394,102 @@ function writeSettings(base: Record<string, unknown> | undefined, patch: Record<
 	}
 }
 
-/** Returns the new default (provider/model) when a fix was written, else undefined. */
+/** The shipped default as written to settings.json (all three fields). */
+function shippedDefault(): Record<string, unknown> {
+	return {
+		defaultProvider: DEFAULT_PROVIDER,
+		defaultModel: DEFAULT_MODEL_ID,
+		defaultThinkingLevel: DEFAULT_THINKING_LEVEL,
+	};
+}
+
+/** Returns the new default (provider/model[ • thinking]) when a fix was written, else undefined. */
 function ensureDefaultModel(): { newDefault: string; previous: string } | undefined {
 	const { exists, settings } = readSettingsFile();
 	if (!exists || settings === undefined) {
 		if (!exists) {
 			// Fresh machine: pi owns this file, but creating it with just the
-			// two default fields is safe — pi merges field-by-field on save.
-			if (writeSettings(undefined, { defaultProvider: VLLM_PROVIDER, defaultModel: DEFAULT_MODEL_ID })) {
-				return { newDefault: `${VLLM_PROVIDER}/${DEFAULT_MODEL_ID}`, previous: "(none)" };
+			// three default fields is safe — pi merges field-by-field on save.
+			if (writeSettings(undefined, shippedDefault())) {
+				return {
+					newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`,
+					previous: "(none)",
+				};
 			}
 		}
 		return; // corrupt/unreadable: never rewrite by hand
 	}
 	const provider = typeof settings.defaultProvider === "string" ? settings.defaultProvider : undefined;
 	const model = typeof settings.defaultModel === "string" ? settings.defaultModel : undefined;
-	const previous = provider || model ? `${provider ?? "?"}/${model ?? "?"}` : "(none)";
+	const thinking = typeof settings.defaultThinkingLevel === "string" ? settings.defaultThinkingLevel : undefined;
+	const previous = provider || model ? `${provider ?? "?"}/${model ?? "?"}${thinking ? ` • ${thinking}` : ""}` : "(none)";
 	const shippedIds = VLLM_MODELS.map((m) => m.id);
+	const glimmerIds = GLIMMER_MODELS.map((m) => m.id);
+	const isLegacyDefault =
+		model !== undefined &&
+		LEGACY_DEFAULT_MODELS.includes(model) &&
+		(provider === VLLM_PROVIDER || (provider !== undefined && LEGACY_PROVIDER_NAMES.includes(provider)));
 
-	if (provider === VLLM_PROVIDER && model === DEFAULT_MODEL_ID) return; // already the shipped default
+	if (provider === DEFAULT_PROVIDER && model === DEFAULT_MODEL_ID) {
+		// Already the shipped default: fill in the level only if none was
+		// ever set — an explicit level is the user's choice.
+		if (thinking === undefined && writeSettings(settings, { defaultThinkingLevel: DEFAULT_THINKING_LEVEL })) {
+			return { newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`, previous };
+		}
+		return;
+	}
 
 	// A default an earlier bundle release set: the bundle owns its own
 	// defaults, so migrate it to the current one.
-	if (provider === VLLM_PROVIDER && LEGACY_DEFAULT_MODELS.includes(model)) {
-		if (writeSettings(settings, { defaultModel: DEFAULT_MODEL_ID })) {
-			return { newDefault: `${VLLM_PROVIDER}/${DEFAULT_MODEL_ID}`, previous };
+	if (isLegacyDefault) {
+		if (writeSettings(settings, shippedDefault())) {
+			return {
+				newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`,
+				previous,
+			};
 		}
 		return;
 	}
 
 	// Legacy name of this same server: keep the model choice if it is one of
-	// ours (an earlier bundle default included — migrated to the current one).
+	// ours (an earlier bundle default was handled above). Thinking is left
+	// alone — a kept model is a kept choice.
 	if (provider && LEGACY_PROVIDER_NAMES.includes(provider)) {
-		let modelId = model && shippedIds.includes(model) ? model : DEFAULT_MODEL_ID;
-		if (LEGACY_DEFAULT_MODELS.includes(modelId)) modelId = DEFAULT_MODEL_ID;
-		if (writeSettings(settings, { defaultProvider: VLLM_PROVIDER, defaultModel: modelId })) {
-			return { newDefault: `${VLLM_PROVIDER}/${modelId}`, previous };
+		if (model && shippedIds.includes(model)) {
+			if (writeSettings(settings, { defaultProvider: VLLM_PROVIDER })) {
+				return { newDefault: `${VLLM_PROVIDER}/${model}`, previous };
+			}
+			return;
+		}
+		if (writeSettings(settings, shippedDefault())) {
+			return {
+				newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`,
+				previous,
+			};
 		}
 		return;
 	}
 
 	// No default at all: ship the bundle default.
 	if (!provider || !model) {
-		if (writeSettings(settings, { defaultProvider: VLLM_PROVIDER, defaultModel: DEFAULT_MODEL_ID })) {
-			return { newDefault: `${VLLM_PROVIDER}/${DEFAULT_MODEL_ID}`, previous };
+		if (writeSettings(settings, shippedDefault())) {
+			return {
+				newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`,
+				previous,
+			};
 		}
 		return;
 	}
 
 	// Our provider, but a model id we no longer ship (renamed/removed).
-	if (provider === VLLM_PROVIDER && !shippedIds.includes(model)) {
-		if (writeSettings(settings, { defaultModel: DEFAULT_MODEL_ID })) {
-			return { newDefault: `${VLLM_PROVIDER}/${DEFAULT_MODEL_ID}`, previous };
+	// The shipped default now lives on glimmer, so fix both fields rather
+	// than pairing the new model id with the old provider.
+	if ((provider === VLLM_PROVIDER && !shippedIds.includes(model)) || (provider === DEFAULT_PROVIDER && !glimmerIds.includes(model))) {
+		if (writeSettings(settings, shippedDefault())) {
+			return {
+				newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`,
+				previous,
+			};
 		}
 		return;
 	}
