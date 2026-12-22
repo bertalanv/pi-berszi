@@ -18,8 +18,8 @@ import { AssistantMessageComponent, ToolExecutionComponent } from "@earendil-wor
  * touch are never re-folded. If you globally expand with Ctrl+O, spotlight
  * backs off and lets stock behavior run. Failed rows compact the same way
  * (with a ✗ marker); click them to see the error. Resumed history renders
- * through the same rules. The edit tool (self-shell) is left native: its
- * diff stays visible.
+ * through the same rules. Self-shell rows (edit, and the tools tools-compact
+ * claims) render themselves; this feature leaves them alone.
  *
  * Display-only rendering: the session file, model context, and
  * compaction are never touched. The implementation is a guarded wrapper around
@@ -411,8 +411,9 @@ const wrappedToolUpdate = function (this: ToolRow, result: unknown, isPartial?: 
 const wrappedToolDisplay = function (this: ToolRow) {
 	origToolDisplay.call(this);
 	try {
-		// self-shell tools (edit) are left native: the edit tool renders its
-		// diff inside the call box, and seeing the diff is the point of the row.
+		// Self-shell rows (edit, and every tool tools-compact claims) render
+		// themselves: tools-compact shows them as one flat line, no background,
+		// with the detail (diff / content) only on expand.
 		const settled =
 			!!this.toolDefinition &&
 			(this.toolDefinition.renderShell ?? "default") !== "self" &&
@@ -436,8 +437,7 @@ const wrappedToolDisplay = function (this: ToolRow) {
 			this.imageSpacers = [];
 			// swap the long call line for the compact header — plain Text call
 			// components only (bash/read/grep/...); content-bearing call
-			// components (write's Text subclass) keep their preview, just
-			// like edit's diff. constructor.name is stable in pi's dist.
+			// components keep their preview. constructor.name is stable in pi's dist.
 			if (call && call.constructor?.name === "Text" && typeof call.text === "string" && typeof call.setText === "function") {
 				const short = shortCallText(this.toolName ?? "", this.args, this.result?.durationMs, this.cwd, this.result?.isError === true);
 				if (call.text !== short) {
