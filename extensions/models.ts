@@ -28,7 +28,7 @@ const VLLM_API_KEY = "EMPTY";
 const VLLM_COMPAT = { supportsDeveloperRole: false, supportsReasoningEffort: true };
 // Thinking policy for the local Qwen models. The map values are what goes on
 // the wire as reasoning_effort (openai-completions, supportsReasoningEffort):
-// the session normally runs at high, which maps to xhigh. Every level stays
+// the session normally runs at xhigh (high maps to xhigh too). Every level stays
 // supported (no nulls) — the compaction feature re-runs pi's compact() at
 // "low" for these models, and a nulled level would clamp it back up to
 // xhigh. With these Qwen-on-vLLM setups thinking is always on, so "low" is
@@ -175,7 +175,7 @@ const STRATA_MODELS: ProviderModelConfig[] = [
 // for the same physical model. Its Mistral support accepts three reasoning
 // levels on the wire — low, high (the server default) and max — and converts
 // the other names: off/minimal -> low, medium -> high, xhigh -> max. So thinking
-// is always on, the usual "high" session level rides the wire as "high", and
+// is always on, the usual "xhigh" session level rides the wire as "max", and
 // "low" (the compaction feature's summarization level) is accepted verbatim.
 export const BASALT_PROVIDER = "basalt";
 const BASALT_BASE_URL = "http://100.116.35.7:8090/v1";
@@ -330,7 +330,7 @@ const COMPACTION_RESERVE_SPECS = [
 ];
 
 // --- Shipped default model ---------------------------------------------------
-// The bundle makes glimmer/heavy/glimmer at high thinking the default for new
+// The bundle makes glimmer/heavy/glimmer at xhigh thinking the default for new
 // sessions — but only when the machine has no usable default of its own (or
 // still carries one of the bundle's own earlier defaults). pi resolves
 // startup models from settings.json (defaultProvider + defaultModel +
@@ -345,15 +345,21 @@ const COMPACTION_RESERVE_SPECS = [
 //   - any other resolvable default -> respected, never overwritten
 // defaultThinkingLevel is only written together with a shipped/migrated
 // default (or filled in when the shipped default is present but no level was
-// ever set); an explicit level the user chose is left alone, and disabling
-// the feature does not drop it. Disabling the feature clears a dangling
+// ever set, or still carries an earlier shipped level — see below); any
+// other explicit level the user chose is left alone, and disabling the
+// feature does not drop it. Disabling the feature clears a dangling
 // bundled-provider default (the provider goes away with it).
 // Project-level .pi/settings.json defaults still win over the global file,
 // exactly like pi's own Ctrl+S default.
 
 const DEFAULT_PROVIDER = GLIMMER_PROVIDER;
 const DEFAULT_MODEL_ID = "heavy/glimmer";
-const DEFAULT_THINKING_LEVEL = "high";
+const DEFAULT_THINKING_LEVEL = "xhigh";
+// Thinking levels the bundle itself previously shipped as the default for
+// the shipped model. Boxes carrying them got the level from an earlier
+// bundle release, so they migrate to the current level like any other
+// legacy state (an explicit level other than these is the user's choice).
+const LEGACY_DEFAULT_THINKING_LEVELS = ["high"];
 // Model ids the bundle itself previously shipped as the default (all under
 // the vllm provider). Boxes that carry them got that choice from an earlier
 // bundle release, not from the user, so they migrate to the current default
@@ -431,9 +437,13 @@ function ensureDefaultModel(): { newDefault: string; previous: string } | undefi
 		(provider === VLLM_PROVIDER || (provider !== undefined && LEGACY_PROVIDER_NAMES.includes(provider)));
 
 	if (provider === DEFAULT_PROVIDER && model === DEFAULT_MODEL_ID) {
-		// Already the shipped default: fill in the level only if none was
-		// ever set — an explicit level is the user's choice.
-		if (thinking === undefined && writeSettings(settings, { defaultThinkingLevel: DEFAULT_THINKING_LEVEL })) {
+		// Already the shipped default: fill in the level if none was ever
+		// set, or migrate an earlier shipped level (e.g. high -> xhigh).
+		// Any other explicit level is the user's choice — respect it.
+		if (
+			(thinking === undefined || LEGACY_DEFAULT_THINKING_LEVELS.includes(thinking)) &&
+			writeSettings(settings, { defaultThinkingLevel: DEFAULT_THINKING_LEVEL })
+		) {
 			return { newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`, previous };
 		}
 		return;
