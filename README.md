@@ -336,6 +336,25 @@ R2 backgrounded runner, R4 lost exit code, R3 long sleep.
   can be dropped at `specs/check-guard/real-commands.jsonl` (gitignored);
   `extensions/check-guard.replay.ts` replays a snapshot for a by-rule report.
 
+### Merge gate (local preflight, no GitHub Actions)
+
+GitHub Actions deliberately does not run on PRs here (paid credits). Instead,
+merges go through the bigpowers `merge-pr.sh` gate, fed by a local preflight:
+
+- `specs/risk-paths.yaml` — merge tiers by changed path (`extensions/**` →
+  medium, docs → low, everything else → high). Read from the base branch;
+  merged by a human first.
+- `scripts/local-preflight.sh <ref>` — runs `npm ci`, `node --test`, and
+  `npx tsc --noEmit` (only what the repo configures) in a fresh detached
+  worktree of that commit, then posts the result as a `local-preflight`
+  commit status via `gh api`. `gh pr checks` reports it, so the gate sees
+  it as a real check — no Actions minutes spent.
+
+```bash
+scripts/local-preflight.sh <pr-head-sha>   # posts pending -> success/failure
+bash node_modules/bigpowers/scripts/merge-pr.sh <pr-number> --delete-branch
+```
+
 ## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider), bigpowers (skills)
 
 pi-berszi ships [pi-exa](https://github.com/junnjiee/pi-exa) as a **pinned npm dependency**
@@ -349,7 +368,7 @@ It also ships [pi-subagents](https://github.com/nicobailon/pi-subagents) (curren
 load with the same install — no separate `npm:pi-subagents` package entry needed.
 
 It also ships [pi-claude-bridge](https://www.npmjs.com/package/pi-claude-bridge)
-(currently `0.13.3` in `package.json`): **Claude Code via the Agent SDK as a model
+(currently `0.13.4` in `package.json`): **Claude Code via the Agent SDK as a model
 provider** — pick `claude-bridge/claude-opus-…`, `claude-bridge/claude-sonnet-…` etc. in
 `/model`, with all tool calls still flowing through pi's TUI (Claude Code's 120s bash
 timeout, skills forwarded to Claude, mid-turn steering at the next tool boundary). It uses
