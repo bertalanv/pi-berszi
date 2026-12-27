@@ -1,0 +1,3 @@
+{"command": "npm test 2>&1 | tail -30", "expect": "block:R1", "source": "example", "note": "replace with real commands; put the real file at real-commands.jsonl (gitignored)"}
+{"command": "git commit -m \"fix: never run npm test | tail\"", "expect": "allow", "source": "example", "note": "quoted text mentioning a piped runner must not block"}
+{"command": "for i in $(seq 1 30); do curl -sf http://127.0.0.1:3777 && break; sleep 2; done", "expect": "allow", "source": "example", "note": "poll loop"}
