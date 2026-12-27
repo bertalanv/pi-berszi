@@ -341,9 +341,11 @@ R2 backgrounded runner, R4 lost exit code, R3 long sleep.
 GitHub Actions deliberately does not run on PRs here (paid credits). Instead,
 merges go through the bigpowers `merge-pr.sh` gate, fed by a local preflight:
 
-- `specs/risk-paths.yaml` — merge tiers by changed path (`extensions/**` →
-  medium, docs → low, everything else → high). Read from the base branch;
-  merged by a human first.
+- `specs/risk-paths.yaml` — merge tiers by changed path (extensions,
+  package files, and gate scripts → medium; docs → low; `.github/**` and
+  the policy file itself → high). Read from the base branch. Medium tiers
+  are merged by the agent once the local preflight is green on the exact
+  head commit; high tiers need a human.
 - `scripts/local-preflight.sh <ref>` — runs `npm ci`, `node --test`, and
   `npx tsc --noEmit` (only what the repo configures) in a fresh detached
   worktree of that commit, then posts the result as a `local-preflight`
@@ -352,8 +354,21 @@ merges go through the bigpowers `merge-pr.sh` gate, fed by a local preflight:
 
 ```bash
 scripts/local-preflight.sh <pr-head-sha>   # posts pending -> success/failure
-bash node_modules/bigpowers/scripts/merge-pr.sh <pr-number> --delete-branch
+bash scripts/merge-pr.sh <pr-number> --delete-branch
 ```
+
+**The guard enforces this.** The bigpowers `omp-hooks` guard blocks
+`gh pr merge` (and API merges) and tells the agent to run
+`bash scripts/merge-pr.sh <pr-number>`. `scripts/merge-pr.sh` here is a thin
+wrapper delegating to the installed bigpowers copy, so that hint works
+verbatim. The gate classifies the PR by `specs/risk-paths.yaml` (read from
+the base branch), waits for the `local-preflight` status, and merges
+low/medium tiers itself. **High tiers exit 3** with a pinned
+`gh pr merge … --match-head-commit <sha>` command for a human — that is
+the designed hand-off, not a failure. `GIT_BIGPOWERS_LAND=1` does not
+unlock merges. The first attempt at a direct merge is therefore expected
+to be blocked; the second attempt, through the wrapper, always ends in
+either a merge or a human hand-off.
 
 ## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider), bigpowers (skills)
 
