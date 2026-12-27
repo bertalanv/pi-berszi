@@ -1,0 +1,34 @@
+# Merge tiers by changed path. Read by scripts/classify-pr-risk.sh
+# (via node_modules/bigpowers/scripts/merge-pr.sh).
+# A PR's tier is the highest tier of any file it changes. Per file, the
+# first matching rule wins. A path that no rule names is high (fail
+# closed); `default` must stay high.
+# This file is itself high: a PR cannot lower the policy it is judged by
+# (the classifier reads it from the base branch).
+version: 1
+default: high
+
+ignore: []
+
+rules:
+  # high: CI, supply chain, the merge gate itself, and anything that
+  # changes what the agent obeys. Merged only by a human.
+  - name: ci
+    tier: high
+    paths: [.github/**]
+  - name: supply-chain
+    tier: high
+    paths: [package.json, package-lock.json, tsconfig.json]
+  - name: risk-policy
+    tier: high
+    paths: [specs/risk-paths.yaml, scripts/**]
+  # medium: the shipped extension code and its tests. An agent may merge
+  # these once the local preflight (scripts/local-preflight.sh) is green
+  # on the exact head commit.
+  - name: extensions
+    tier: medium
+    paths: [extensions/**]
+  # low: documentation and planning specs (the policy file above is high).
+  - name: docs
+    tier: low
+    paths: ["*.md", "specs/**"]

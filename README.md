@@ -303,6 +303,25 @@ All four knobs (`cacheOkPct`, `cacheWarnPct`, `showHost`, `showTokens`) are cons
 the `CONFIG` block at the top of `extensions/footer.ts`. `/berszi footer off` restores
 the stock footer at any time (and back on mid-session works too).
 
+### Merge gate (local preflight, no GitHub Actions)
+
+GitHub Actions deliberately does not run on PRs here (paid credits). Instead,
+merges go through the bigpowers `merge-pr.sh` gate, fed by a local preflight:
+
+- `specs/risk-paths.yaml` — merge tiers by changed path (`extensions/**` →
+  medium, docs → low, everything else → high). Read from the base branch;
+  merged by a human first.
+- `scripts/local-preflight.sh <ref>` — runs `npm ci`, `node --test`, and
+  `npx tsc --noEmit` (only what the repo configures) in a fresh detached
+  worktree of that commit, then posts the result as a `local-preflight`
+  commit status via `gh api`. `gh pr checks` reports it, so the gate sees
+  it as a real check — no Actions minutes spent.
+
+```bash
+scripts/local-preflight.sh <pr-head-sha>   # posts pending -> success/failure
+bash node_modules/bigpowers/scripts/merge-pr.sh <pr-number> --delete-branch
+```
+
 ## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider), bigpowers (skills)
 
 pi-berszi ships [pi-exa](https://github.com/junnjiee/pi-exa) as a **pinned npm dependency**
