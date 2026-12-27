@@ -9,6 +9,7 @@ import { chimeFeature } from "./chime.js";
 import { compactionFeature } from "./compaction.js";
 import { footerFeature } from "./footer.js";
 import { checkGuardFeature } from "./check-guard.js";
+import { guardFeature } from "./guard.js";
 
 /**
  * berszi — personal pi setup bundle
@@ -25,7 +26,7 @@ import { checkGuardFeature } from "./check-guard.js";
  *   /berszi                  — status of all features
  *   /berszi on | off         — all features (backward-compatible default)
  *   /berszi <feature> on|off — one feature (display, tools-compact, models, exa,
- *                                chime, compaction, footer, check-guard)
+ *                                chime, compaction, footer, check-guard, guard)
  *
  * Tested against pi 1.1.0.
  */
@@ -50,6 +51,7 @@ const FEATURES: Feature[] = [
 	compactionFeature,
 	footerFeature,
 	checkGuardFeature,
+	guardFeature,
 ];
 
 interface State {
