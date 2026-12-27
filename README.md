@@ -25,6 +25,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm`, `basalt`, or `glimmer` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
+| `check-guard` | blocks bash forms that hide test/lint/build output or exit codes (piped runners, backgrounded runners, long sleeps, lost `$?`, literal secret arguments) and returns the corrected command — only active in repos with a committed `.check-guard.json`; no warn mode | on (gated by config) |
 | `footer` | pi's stock status footer replaced with a two-line one for local-server monitoring across VMs: `host: ~/folder (branch) • session` (machine hostname prefixed, so you always know which VM you're on) and a stats line with the cache-health icon (`✓` ≥90%, `⚠` ≥80%, `✗` below — the latest response's cache hit rate, colored success/warning/error) plus the context usage `95.3%/200k` (yellow >70%, red >90%, no `(auto)` marker); no token/cost counters, no third line — extension statuses like pi-exa's "exa deep search: on" are gone. Model id (with provider in parens when several providers exist) stays on the right. Thresholds are constants at the top of `extensions/footer.ts` | on |
 | `bigpowers` | the full [bigpowers fork](https://github.com/bertalanv/bigpowers) — 80 agent skills (`.pi/skills`, registered as `/skill:*` only — the mirror prompt templates are intentionally not registered, so nothing shows up twice in the slash menu) and the `omp-hooks.ts` guard extension — as a git dependency (`github:bertalanv/bigpowers`), pinned to an exact fork commit in `package-lock.json`; re-sync the fork's `main`, then `npm install` here to move the fleet | on |
 
@@ -303,6 +304,38 @@ All four knobs (`cacheOkPct`, `cacheWarnPct`, `showHost`, `showTokens`) are cons
 the `CONFIG` block at the top of `extensions/footer.ts`. `/berszi footer off` restores
 the stock footer at any time (and back on mid-session works too).
 
+### check-guard
+
+Blocks the *forms* of bash that hide test/lint/build output or the exit code, and
+returns the corrected command (output to a file, real exit code, short summary).
+It never runs, rewrites, or substitutes a test, and never blocks the human
+(`!` / `!!`). Rules, in order: R5 literal secret argument, R1 piped runner,
+R2 backgrounded runner, R4 lost exit code, R3 long sleep.
+
+- **Opt-in by directory**: inactive unless a `.check-guard.json` exists in the
+  working directory or an ancestor up to the git root (nearest wins; a command's
+  `cd` target is used instead when it cds elsewhere). Inside a configured repo
+  it always blocks — there is no warn mode.
+- **Config** (`extensions/check-guard-core.ts`): `enabled`, `sleepMaxSeconds`
+  (default 20), `summaryPattern`, `extraRunners` (regexes matched against the
+  command word), and `secretArgs` (`command`, 1-based `position`, `hint`).
+  Re-read on every `bash` call; a bad config allows the call and logs
+  `config-error`. Example:
+
+  ```json
+  { "enabled": true, "extraRunners": ["scripts/preflight\\.sh"] }
+  ```
+
+- **Logging**: one JSON line per block / `uncertain` / `config-error` to
+  `<agent dir>/check-guard.log` (`0600`, rotates at 1 MB) — timestamp, rule,
+  session basename, cwd, and runner name only. **Never command text or a
+  literal secret.** `/berszi check-guard off` is a global kill switch; the
+  per-repo gate is the config file.
+- **Tests**: `npm test` (spec fixtures §7.1–7.3, suggestion-self-clean, parser
+  and adapter tests) and `npm run typecheck`. A labelled real-history corpus
+  can be dropped at `specs/check-guard/real-commands.jsonl` (gitignored);
+  `extensions/check-guard.replay.ts` replays a snapshot for a by-rule report.
+
 ## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider), bigpowers (skills)
 
 pi-berszi ships [pi-exa](https://github.com/junnjiee/pi-exa) as a **pinned npm dependency**
@@ -365,6 +398,7 @@ a fleet bigpowers bump is always a pi-berszi release.
 | `/berszi exa on` \| `off` | the Exa API-key flag |
 | `/berszi chime on` \| `off` | the macOS system sounds |
 | `/berszi footer on` \| `off` | the custom footer (host + cache icon + context) |
+| `/berszi check-guard on` \| `off` | the check-guard bash blocker (still only active with a `.check-guard.json`) |
 
 Toggles persist to `~/.pi/agent/berszi-state.json`, so they survive restarts and
 `/reload`. Delete that file to reset to the defaults.

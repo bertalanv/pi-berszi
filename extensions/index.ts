@@ -8,6 +8,7 @@ import { exaFeature } from "./exa.js";
 import { chimeFeature } from "./chime.js";
 import { compactionFeature } from "./compaction.js";
 import { footerFeature } from "./footer.js";
+import { checkGuardFeature } from "./check-guard.js";
 
 /**
  * berszi — personal pi setup bundle
@@ -24,7 +25,7 @@ import { footerFeature } from "./footer.js";
  *   /berszi                  — status of all features
  *   /berszi on | off         — all features (backward-compatible default)
  *   /berszi <feature> on|off — one feature (display, tools-compact, models, exa,
- *                                chime, compaction, footer)
+ *                                chime, compaction, footer, check-guard)
  *
  * Tested against pi 1.1.0.
  */
@@ -48,6 +49,7 @@ const FEATURES: Feature[] = [
 	chimeFeature,
 	compactionFeature,
 	footerFeature,
+	checkGuardFeature,
 ];
 
 interface State {
