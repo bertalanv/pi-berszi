@@ -303,39 +303,15 @@ All four knobs (`cacheOkPct`, `cacheWarnPct`, `showHost`, `showTokens`) are cons
 the `CONFIG` block at the top of `extensions/footer.ts`. `/berszi footer off` restores
 the stock footer at any time (and back on mid-session works too).
 
-### Merge gate (local preflight, no GitHub Actions)
+### Merge gate
 
-GitHub Actions deliberately does not run on PRs here (paid credits). Instead,
-merges go through the bigpowers `merge-pr.sh` gate, fed by a local preflight:
-
-- `specs/risk-paths.yaml` — merge tiers by changed path (extensions,
-  package files, and gate scripts → medium; docs → low; `.github/**` and
-  the policy file itself → high). Read from the base branch. Medium tiers
-  are merged by the agent once the local preflight is green on the exact
-  head commit; high tiers need a human.
-- `scripts/local-preflight.sh <ref>` — runs `npm ci`, `node --test`, and
-  `npx tsc --noEmit` (only what the repo configures) in a fresh detached
-  worktree of that commit, then posts the result as a `local-preflight`
-  commit status via `gh api`. `gh pr checks` reports it, so the gate sees
-  it as a real check — no Actions minutes spent.
-
-```bash
-scripts/local-preflight.sh <pr-head-sha>   # posts pending -> success/failure
-bash scripts/merge-pr.sh <pr-number> --delete-branch
-```
-
-**The guard enforces this.** The bigpowers `omp-hooks` guard blocks
-`gh pr merge` (and API merges) and tells the agent to run
-`bash scripts/merge-pr.sh <pr-number>`. `scripts/merge-pr.sh` here is a thin
-wrapper delegating to the installed bigpowers copy, so that hint works
-verbatim. The gate classifies the PR by `specs/risk-paths.yaml` (read from
-the base branch), waits for the `local-preflight` status, and merges
-low/medium tiers itself. **High tiers exit 3** with a pinned
-`gh pr merge … --match-head-commit <sha>` command for a human — that is
-the designed hand-off, not a failure. `GIT_BIGPOWERS_LAND=1` does not
-unlock merges. The first attempt at a direct merge is therefore expected
-to be blocked; the second attempt, through the wrapper, always ends in
-either a merge or a human hand-off.
+`scripts/merge-pr.sh` is a thin wrapper delegating to the installed
+`node_modules/bigpowers/scripts/merge-pr.sh`, which classifies the PR
+by a `specs/risk-paths.yaml` policy (read from the base branch) and
+waits for checks on the exact head commit before merging. Without a
+policy on the base branch it fails closed and hands the merge to a
+human. The bigpowers `omp-hooks` guard blocks direct
+`gh pr merge` and points at this wrapper.
 
 ## Bundled: pi-exa (web search), pi-subagents (delegation), pi-claude-bridge (provider), bigpowers (skills)
 
