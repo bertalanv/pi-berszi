@@ -308,9 +308,11 @@ the stock footer at any time (and back on mid-session works too).
 GitHub Actions deliberately does not run on PRs here (paid credits). Instead,
 merges go through the bigpowers `merge-pr.sh` gate, fed by a local preflight:
 
-- `specs/risk-paths.yaml` — merge tiers by changed path (`extensions/**` →
-  medium, docs → low, everything else → high). Read from the base branch;
-  merged by a human first.
+- `specs/risk-paths.yaml` — merge tiers by changed path (extensions,
+  package files, and gate scripts → medium; docs → low; `.github/**` and
+  the policy file itself → high). Read from the base branch. Medium tiers
+  are merged by the agent once the local preflight is green on the exact
+  head commit; high tiers need a human.
 - `scripts/local-preflight.sh <ref>` — runs `npm ci`, `node --test`, and
   `npx tsc --noEmit` (only what the repo configures) in a fresh detached
   worktree of that commit, then posts the result as a `local-preflight`

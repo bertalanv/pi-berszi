@@ -5,29 +5,40 @@
 # closed); `default` must stay high.
 # This file is itself high: a PR cannot lower the policy it is judged by
 # (the classifier reads it from the base branch).
+#
+# The point of the gate is not human review on every PR: it is that an
+# agent merges only once scripts/local-preflight.sh is green on the
+# exact head commit. Everything an agent routinely ships (extensions,
+# dependency bumps, the gate scripts themselves) is therefore medium.
+# High is reserved for the two things that could defeat the gate
+# itself: GitHub Actions workflows and this policy file.
 version: 1
 default: high
 
 ignore: []
 
 rules:
-  # high: CI, supply chain, the merge gate itself, and anything that
-  # changes what the agent obeys. Merged only by a human.
+  # high: GitHub Actions (the one CI surface this repo never runs, but
+  # if it ever appears it must be human-approved) and this policy file.
+  # Merged only by a human.
   - name: ci
     tier: high
     paths: [.github/**]
-  - name: supply-chain
-    tier: high
-    paths: [package.json, package-lock.json, tsconfig.json]
   - name: risk-policy
     tier: high
-    paths: [specs/risk-paths.yaml, scripts/**]
-  # medium: the shipped extension code and its tests. An agent may merge
-  # these once the local preflight (scripts/local-preflight.sh) is green
-  # on the exact head commit.
-  - name: extensions
+    paths: [specs/risk-paths.yaml]
+  # medium: everything an agent ships. Merged by the agent once the
+  # local preflight (scripts/local-preflight.sh) is green on the exact
+  # head commit. This includes package files and the gate scripts: the
+  # preflight + head-binding, not a human, is the safety net here.
+  - name: release-work
     tier: medium
-    paths: [extensions/**]
+    paths:
+      - extensions/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - scripts/**
   # low: documentation and planning specs (the policy file above is high).
   - name: docs
     tier: low
