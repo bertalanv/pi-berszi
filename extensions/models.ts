@@ -5,7 +5,7 @@ import { getAgentDir, type ExtensionAPI, type ProviderModelConfig } from "@earen
 /**
  * spotlight — models feature (bundled model config)
  *
- * Mirror of the author's local vLLM, Basalt, Strata, and Glimmer providers, shipped inside the
+ * Mirror of the author's local vLLM, Basalt, Strata, Glimmer, and MLX (Dory) providers, shipped inside the
  * extension: every machine that has berszi installed gets the same models
  * without the extension writing to models.json.
  * pi.registerProvider() is the supported extension API: the call is queued
@@ -44,53 +44,6 @@ const VLLM_THINKING = {
 };
 const VLLM_MODELS: ProviderModelConfig[] = [
 	{
-		id: "heavy/Qwen3.8-27B-FP8",
-		name: "Qwen3.8-27B dense (local, FP8)",
-		input: ["text"],
-		reasoning: true,
-		thinkingLevelMap: VLLM_THINKING,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 216064,
-		maxTokens: 24576,
-		compat: VLLM_COMPAT,
-	},
-	{
-		id: "heavy/Qwen4-35B-A3B-FP8",
-		name: "Qwen4-35B-A3B (local, FP8)",
-		input: ["text"],
-		reasoning: true,
-		thinkingLevelMap: VLLM_THINKING,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 262144,
-		maxTokens: 24576,
-		compat: VLLM_COMPAT,
-	},
-	// Served with a larger engine: the context window is the server's
-	// --max-model-len cap (440,000 tok, prompt + completion; the KV pool has
-	// a bit more headroom, but pi must not ask for what the engine refuses).
-	{
-		id: "heavy/Qwen4-35B-A3B-FP8-FULL",
-		name: "Qwen4-35B-A3B (local, FP8-FULL)",
-		input: ["text"],
-		reasoning: true,
-		thinkingLevelMap: VLLM_THINKING,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 440000,
-		maxTokens: 24576,
-		compat: VLLM_COMPAT,
-	},
-	{
-		id: "heavy/Qwen3.8-27B-FP8-FULL",
-		name: "Qwen3.8-27B dense (local, FP8-FULL)",
-		input: ["text"],
-		reasoning: true,
-		thinkingLevelMap: VLLM_THINKING,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 262144,
-		maxTokens: 24576,
-		compat: VLLM_COMPAT,
-	},
-	{
 		id: "heavy/Qwen3.8-27B-FP8-VISION",
 		name: "Qwen3.8-27B dense (local, FP8-VISION)",
 		input: ["text", "image"],
@@ -104,34 +57,6 @@ const VLLM_MODELS: ProviderModelConfig[] = [
 		// side of the summary cap (see compaction.ts).
 		contextWindow: 262144,
 		maxTokens: 38077,
-		compat: VLLM_COMPAT,
-	},
-	// Served by the `start_yarn` vLLM server (730k context, text-only).
-	// maxTokens is doubled vs. the base models for extra response headroom in
-	// long sessions; the compaction summary budget is independent (the
-	// compaction feature pins it — see compaction.ts).
-	{
-		id: "heavy/Qwen3.8-27B-FP8-YARN",
-		name: "Qwen3.8-27B dense (local, FP8-YARN)",
-		input: ["text"],
-		reasoning: true,
-		thinkingLevelMap: VLLM_THINKING,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 730000,
-		maxTokens: 49152,
-		compat: VLLM_COMPAT,
-	},
-	// Served by the `vision_yarn` vLLM server (500k context, text + image).
-	// Same doubled output limit as FP8-YARN (see above).
-	{
-		id: "heavy/Qwen3.8-27B-VISION-YARN",
-		name: "Qwen3.8-27B dense (local, VISION-YARN)",
-		input: ["text", "image"],
-		reasoning: true,
-		thinkingLevelMap: VLLM_THINKING,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 500000,
-		maxTokens: 49152,
 		compat: VLLM_COMPAT,
 	},
 ];
@@ -287,10 +212,54 @@ const GLIMMER_MODELS: ProviderModelConfig[] = [
 	},
 ];
 
+// --- MLX (Dory) provider ----------------------------------------------------
+// The MLX Dory server (mlx-dory) serves Nemotron-Labs-Dory2.0-4B-MLX-8bit,
+// text-only, on the MacBook. A single `mlx` provider points at the Tailscale
+// URL, which is also reachable from the MacBook itself, so one entry covers
+// both loopback and remote sessions (replacing the earlier dory-local and
+// dory-tailnet pair). The id is `macbook/Dory-2.0-4B`, the alias the
+// mlx_lm.server install on the MacBook was patched to accept (added to its
+// model map and to GET /v1/models, alongside the absolute model path) —
+// pi sends it verbatim, and the server loads the started model. The
+// unpatched server only accepted `default_model` and the absolute path, so
+// do not "fix" the id back to either. No thinkingLevelMap: thinking is driven by the chat template
+// itself, through chatTemplateKwargs ($var: thinking.enabled) with
+// thinkingFormat "chat-template". The low-effort compaction pin and the
+// per-model compaction reserves do not cover this provider (same as
+// strata): a Dory session compacts with pi's built-in behavior.
+export const MLX_PROVIDER = "mlx";
+const MLX_BASE_URL = "https://bertalans-macbook-air.tail5cb87c.ts.net/v1";
+// The server ignores the key; the literal dummy value marks the provider as
+// auth-configured so pi's model picker lists the models.
+const MLX_API_KEY = "EMPTY";
+const MLX_COMPAT = {
+	supportsDeveloperRole: false,
+	thinkingFormat: "chat-template",
+	chatTemplateKwargs: { enable_thinking: { $var: "thinking.enabled" } },
+};
+const MLX_MODELS: ProviderModelConfig[] = [
+	{
+		id: "macbook/Dory-2.0-4B",
+		name: "macbook/Dory-2.0-4B",
+		input: ["text"],
+		reasoning: true,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		// Twice the 32,768 the model block was first drafted at.
+		contextWindow: 65536,
+		maxTokens: 16384,
+		samplingParams: { temperature: 1.0, top_p: 0.95 },
+		compat: MLX_COMPAT,
+	},
+];
+// Provider names the Dory model was shipped under before the `mlx` rename;
+// a default still pointing at one of them is dangling once it is gone.
+const LEGACY_MLX_PROVIDER_NAMES = ["dory-local", "dory-tailnet"];
+
 let vllmRegistered = false;
 let basaltRegistered = false;
 let strataRegistered = false;
 let glimmerRegistered = false;
+let mlxRegistered = false;
 
 // --- Per-model compaction reserves ------------------------------------------
 // pi triggers auto-compaction at contextWindow - reserveTokens, with the
@@ -306,13 +275,7 @@ let glimmerRegistered = false;
 // stay >= the model's compaction summary output budget (SUMMARY_OUTPUT_CAP,
 // compaction.ts) — VISION's maxTokens and reserve are 38,077 on purpose.
 const VLLM_COMPACTION_RESERVES: Record<string, number> = {
-	"heavy/Qwen3.8-27B-FP8": 24576,
-	"heavy/Qwen4-35B-A3B-FP8": 24576,
-	"heavy/Qwen4-35B-A3B-FP8-FULL": 24576,
-	"heavy/Qwen3.8-27B-FP8-FULL": 24576,
 	"heavy/Qwen3.8-27B-FP8-VISION": 38077,
-	"heavy/Qwen3.8-27B-FP8-YARN": 24576,
-	"heavy/Qwen3.8-27B-VISION-YARN": 24576,
 };
 const BASALT_COMPACTION_RESERVES: Record<string, number> = {
 	"heavy/Mistral-5-Nano-FULL": 24576,
@@ -494,7 +457,13 @@ function ensureDefaultModel(): { newDefault: string; previous: string } | undefi
 	// Our provider, but a model id we no longer ship (renamed/removed).
 	// The shipped default now lives on glimmer, so fix both fields rather
 	// than pairing the new model id with the old provider.
-	if ((provider === VLLM_PROVIDER && !shippedIds.includes(model)) || (provider === DEFAULT_PROVIDER && !glimmerIds.includes(model))) {
+	const mlxIds = MLX_MODELS.map((m) => m.id);
+	if (
+		(provider === VLLM_PROVIDER && !shippedIds.includes(model)) ||
+		(provider === DEFAULT_PROVIDER && !glimmerIds.includes(model)) ||
+		(provider === MLX_PROVIDER && !mlxIds.includes(model)) ||
+		LEGACY_MLX_PROVIDER_NAMES.includes(provider ?? "")
+	) {
 		if (writeSettings(settings, shippedDefault())) {
 			return {
 				newDefault: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL_ID} • ${DEFAULT_THINKING_LEVEL}`,
@@ -510,7 +479,7 @@ function ensureDefaultModel(): { newDefault: string; previous: string } | undefi
 
 // Providers the bundle registers; a default pointing at one of them must not
 // dangle after the feature is disabled.
-const BUNDLED_PROVIDERS = [VLLM_PROVIDER, BASALT_PROVIDER, STRATA_PROVIDER, GLIMMER_PROVIDER];
+const BUNDLED_PROVIDERS = [VLLM_PROVIDER, BASALT_PROVIDER, STRATA_PROVIDER, GLIMMER_PROVIDER, MLX_PROVIDER, ...LEGACY_MLX_PROVIDER_NAMES];
 
 /** Clear a dangling bundled-provider default (only ours; never the user's others). */
 function clearBundledDefault(): void {
@@ -616,7 +585,7 @@ let defaultNotice: string | undefined;
 
 export const modelsFeature = {
 	name: "models",
-	description: "bundled vLLM + Basalt + Strata + Glimmer providers, default model, per-model compaction reserves",
+	description: "bundled vLLM + Basalt + Strata + Glimmer + MLX providers, default model, per-model compaction reserves",
 	enable(pi: ExtensionAPI): boolean {
 		let ok = false;
 		try {
@@ -666,10 +635,23 @@ export const modelsFeature = {
 		} catch {
 			// fail-open: provider simply absent
 		}
+		let mlxOk = false;
+		try {
+			pi.registerProvider(MLX_PROVIDER, {
+				baseUrl: MLX_BASE_URL,
+				apiKey: MLX_API_KEY,
+				api: "openai-completions",
+				models: MLX_MODELS,
+			});
+			mlxOk = true;
+		} catch {
+			// fail-open: provider simply absent
+		}
 		vllmRegistered = ok;
 		basaltRegistered = basaltOk;
 		strataRegistered = strataOk;
 		glimmerRegistered = glimmerOk;
+		mlxRegistered = mlxOk;
 		// Settings.json maintenance runs even if registration failed: the
 		// settings fixes are independent, and a broken provider registration
 		// must not mask a stale default or missing reserves. (It will re-run
@@ -692,7 +674,7 @@ export const modelsFeature = {
 				}
 			});
 		}
-		return ok || basaltOk || strataOk || glimmerOk;
+		return ok || basaltOk || strataOk || glimmerOk || mlxOk;
 	},
 	disable(pi: ExtensionAPI): boolean {
 		if (vllmRegistered) {
@@ -727,6 +709,14 @@ export const modelsFeature = {
 			}
 			glimmerRegistered = false;
 		}
+		if (mlxRegistered) {
+			try {
+				pi.unregisterProvider(MLX_PROVIDER);
+			} catch {
+				/* already gone */
+			}
+			mlxRegistered = false;
+		}
 		try {
 			clearBundledDefault(); // the provider goes away; don't leave a dangling default
 			clearBundledCompactionReserves(); // ...or dangling reserve entries
@@ -736,6 +726,6 @@ export const modelsFeature = {
 		return true;
 	},
 	attached(): boolean {
-		return vllmRegistered || basaltRegistered || strataRegistered || glimmerRegistered;
+		return vllmRegistered || basaltRegistered || strataRegistered || glimmerRegistered || mlxRegistered;
 	},
 };
