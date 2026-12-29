@@ -149,7 +149,7 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   vLLM models, which think even at `off`). The low-effort compaction pin covers the vLLM,
   Basalt, and Glimmer models; a Strata session compacts with pi's built-in behavior.
 
-- provider `mlx` at `https://bertalans-macbook-air.tail5cb87c.ts.net/v1`
+- provider `mlx` at `http://100.87.105.97:8080/v1`
   (openai-completions, dummy key — the server ignores it), the MLX Dory
   server on the MacBook over Tailscale — also reachable from the MacBook
   itself, so one provider covers both

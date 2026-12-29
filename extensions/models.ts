@@ -228,7 +228,7 @@ const GLIMMER_MODELS: ProviderModelConfig[] = [
 // per-model compaction reserves do not cover this provider (same as
 // strata): a Dory session compacts with pi's built-in behavior.
 export const MLX_PROVIDER = "mlx";
-const MLX_BASE_URL = "https://bertalans-macbook-air.tail5cb87c.ts.net/v1";
+const MLX_BASE_URL = "http://100.87.105.97:8080/v1";
 // The server ignores the key; the literal dummy value marks the provider as
 // auth-configured so pi's model picker lists the models.
 const MLX_API_KEY = "EMPTY";
