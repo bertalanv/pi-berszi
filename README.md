@@ -21,7 +21,7 @@ change it here, commit, and `pi update --extensions` on the other machines.
 |---|---|---|
 | `display` | the spotlight fold — active thinking and tool calls render fully and live; the moment they finish they fold to a single line (thinking keeps a 3-line glimpse of the reasoning) | on |
 | `tools-compact` | flat, box-free `bash`, `read`, `write`, and `edit` rows — while running: `● bash $ <command> · 1.2s` (ticking elapsed time; `● read/write/edit <path>`) plus a streaming tail; settled: one line `⏺ bash · 0.3s — <command first line>` / `⏺ read · 0.1s — <path>:start-end` / `⏺ write · 0.1s — <path>` / `⏺ edit · 0.3s — <path>` (`✗` on failure); expanded (click / Ctrl+O) shows the full command/path and full output — for `write`, the written content; for `edit`, the diff. No background color (the stock `edit` row is a greenish success Box). Rendering-only via `pi.registerToolRenderer()`, all other tools keep the stock box | on |
-| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, the local `strata` provider with the Qwen3.8-Flash-Next model, and the local `glimmer` provider with the Muse-Glimmer models — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `glimmer/heavy/glimmer` at `xhigh` thinking as the default for new sessions, per-model compaction reserves for the vllm, basalt, and glimmer models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
+| `models` | the local `vllm` provider with the Qwen models, the local `basalt` provider with the Mistral models, the local `strata` provider with the Qwen3.8-Flash-Next model, the local `glimmer` provider with the Muse-Glimmer models, and the local `mlx` provider with the Dory 2.0 4B model — the model config registered in-process via `pi.registerProvider()`, so no machine-local `models.json` entry is needed or written. Also ships `glimmer/heavy/glimmer` at `xhigh` thinking as the default for new sessions, per-model compaction reserves for the vllm, basalt, and glimmer models, and migrates the bundle's own earlier defaults (the user's other choices are respected) | on |
 | `exa` | the `mcpUseApiKey` flag in pi-exa's `pi-exa.json` — with it on, `web_search_exa` / `web_fetch_exa` connect to the Exa MCP with your stored key (paid tier) instead of keyless (anonymous free tier + its rate limit) | on |
 | `chime` | terminal bell for backgrounded/SSH sessions: rings when the agent settles (waiting for your input) and when pi shows a question or confirmation. Cross-platform, no assets; no-op in non-TTY runs | on |
 | `compaction` | when the active model is a local `vllm`, `basalt`, or `glimmer` model, pi's session compaction runs at **low** thinking effort instead of the session's level — same model, same cut point, pi's own `compact()`; every other model compacts as usual | on |
@@ -82,15 +82,9 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
 
   | model | contextWindow | maxTokens | input |
   |---|---|---|---|
-  | `heavy/Qwen3.8-27B-FP8` | 216064 | 24576 | text |
-  | `heavy/Qwen4-35B-A3B-FP8` | 262144 | 24576 | text |
-  | `heavy/Qwen4-35B-A3B-FP8-FULL` | 440000 | 24576 | text |
-  | `heavy/Qwen3.8-27B-FP8-FULL` | 262144 | 24576 | text |
   | `heavy/Qwen3.8-27B-FP8-VISION` | 262144 | 38077 | text + image |
-  | `heavy/Qwen3.8-27B-FP8-YARN` | 730000 | 49152 | text |
-  | `heavy/Qwen3.8-27B-VISION-YARN` | 500000 | 49152 | text + image |
 
-  All seven run thinking with the graded wire map: the usual `xhigh` session level maps to
+  It runs thinking with the graded wire map: the usual `xhigh` session level maps to
   `reasoning_effort: "xhigh"` on the wire, `low` to `"low"` (which the compaction feature
   uses for summarization), and `off` still sends `"low"` — with these Qwen-on-vLLM setups
   thinking is always on, so low is the floor.
@@ -155,6 +149,27 @@ matter of extending `TOOLS` plus a preview case in `extensions/tools-compact.ts`
   vLLM models, which think even at `off`). The low-effort compaction pin covers the vLLM,
   Basalt, and Glimmer models; a Strata session compacts with pi's built-in behavior.
 
+- provider `mlx` at `https://bertalans-macbook-air.tail5cb87c.ts.net/v1`
+  (openai-completions, dummy key — the server ignores it), the MLX Dory
+  server on the MacBook over Tailscale — also reachable from the MacBook
+  itself, so one provider covers both
+
+  | model | contextWindow | maxTokens | input |
+  |---|---|---|---|
+  | `macbook/Dory-2.0-4B` | 65536 | 16384 | text |
+
+  The id `macbook/Dory-2.0-4B` is the alias the `mlx_lm.server` install on
+  the MacBook was patched to accept (added to its model map and to
+  `GET /v1/models`, alongside the absolute model path) — pi sends it
+  verbatim. The unpatched server only accepted `default_model` and the
+  absolute path. Sampling is pinned to `temperature: 1.0, top_p: 0.95`,
+  and thinking is driven by the chat template: `thinkingFormat: "chat-template"`
+  with `chatTemplateKwargs: { enable_thinking: { $var: "thinking.enabled" } }`
+  and `supportsDeveloperRole: false`. There is no `thinkingLevelMap`, no
+  low-effort compaction pin, and no per-model compaction reserve for this
+  provider — a Dory session compacts with pi's built-in behavior (default
+  reserve, compact at 49,152).
+
 #### Default model
 
 The feature also ships `(glimmer) heavy/glimmer • xhigh` as the **default for new
@@ -179,7 +194,8 @@ still carries an earlier shipped level such as `high`); any other explicit level
 is left alone. A one-shot notice announces any change (`berszi:
 default model set to … (was …)`), and the write is atomic (tmp file + rename)
 touching only the three default fields. Disabling the feature clears a default
-that points at one of its own providers (`vllm`, `basalt`, `strata`, `glimmer`)
+that points at one of its own providers (`vllm`, `basalt`, `strata`, `glimmer`,
+  `mlx`) or a retired Dory provider (`dory-local`, `dory-tailnet`)
 so it never dangles; the shipped default comes back on re-enable.
 Project-level `.pi/settings.json` defaults still win over the global file, same
 as pi's own default.
