@@ -11,13 +11,17 @@ import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent"
  * from the agent dir (FORK-013 in the bigpowers fork). This feature is
  * the toggle for that flag:
  *
- *   /berszi guard on   — remove the flag: the guard installs on /reload
+ *   /berszi guard on   — remove the flag: the guard installs
  *   /berszi guard off  — create the flag: the guard stays unloaded
  *
  * Skills and the `bigpowers_skill` tool are unaffected; only the bash
  * guard is switched. pi-berszi loads before bigpowers in the package
  * manifest, so the flag written here is already in place when
- * omp-hooks.ts runs its factory. Toggling takes effect on /reload.
+ * omp-hooks.ts runs its factory. The /berszi command handler reloads
+ * the runtime after a guard toggle, because the handler is only
+ * (un)registered when omp-hooks.ts's factory re-runs — writing the
+ * flag alone leaves the already-registered handler blocking until
+ * the next manual /reload.
  */
 
 function flagPath(): string {

@@ -161,6 +161,13 @@ export default function berszi(pi: ExtensionAPI): void {
 					} else {
 						notify(`berszi: ${on ? "on" : "off"} — ${results.filter((r) => !r.ok).length} feature(s) could not switch`, "warning");
 					}
+					// The guard's handler lives in another extension and is only
+					// (un)registered when its factory re-runs: reload so the new
+					// flag takes effect now, not on the next manual /reload.
+					if (results.every((r) => r.ok)) {
+						await ctx.reload();
+						return;
+					}
 				} else if (words.length === 1) {
 					const feature = FEATURES.find((f) => f.name === words[0]);
 					if (!feature) {
@@ -176,6 +183,13 @@ export default function berszi(pi: ExtensionAPI): void {
 					} else {
 						const { message, ok } = setStatus(feature, words[1] === "on");
 						notify(message, !ok ? "warning" : "info");
+						// The guard's handler lives in another extension and is only
+						// (un)registered when its factory re-runs: reload so the new
+						// flag takes effect now, not on the next manual /reload.
+						if (feature.name === "guard" && ok) {
+							await ctx.reload();
+							return;
+						}
 					}
 				} else {
 					notify(`berszi: usage: /berszi [on | off | <feature> on|off] — features: ${FEATURES.map((f) => f.name).join(", ")}`, "error");

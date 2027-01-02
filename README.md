@@ -450,6 +450,7 @@ a fleet bigpowers bump is always a pi-berszi release.
 | `/berszi chime on` \| `off` | the macOS system sounds |
 | `/berszi footer on` \| `off` | the custom footer (host + cache icon + context) |
 | `/berszi check-guard on` \| `off` | the check-guard bash blocker (still only active with a `.check-guard.json`) |
+| `/berszi guard on` \| `off` | the bigpowers bash guard (merge blocking, destructive-git argv) — the toggle reloads the runtime, so it takes effect immediately |
 
 Toggles persist to `~/.pi/agent/berszi-state.json`, so they survive restarts and
 `/reload`. Delete that file to reset to the defaults.
